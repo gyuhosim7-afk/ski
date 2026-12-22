@@ -21,6 +21,19 @@ const COLS = (() => {
   return [...half.slice(1).reverse().map((v) => -v), ...half];
 })();
 
+// 눈밭은 1.2m 격자라서 실제 그려진 면은 groundY와 몇 cm 어긋난다. 그 차이(그려진 높이 - groundY)
+export function groundError(x, s) {
+  const dz = CHUNK / ROWS, r = Math.floor(s / dz), t = s / dz - r;
+  const c0 = centerX(r * dz), c1 = centerX((r + 1) * dz), u = x - c0 - (c1 - c0) * t;
+  let i = 0;
+  while (i < COLS.length - 2 && COLS[i + 1] < u) i++;
+  const f = (u - COLS[i]) / (COLS[i + 1] - COLS[i]);
+  const h = (c, k) => groundY((k ? c1 : c0) + COLS[i + c], (r + k) * dz);
+  const b = h(1, 0), d = h(0, 1); // 사각형을 나누는 대각선의 양 끝
+  const y = f + t < 1 ? (1 - f - t) * h(0, 0) + f * b + t * d : (f + t - 1) * h(1, 1) + (1 - t) * b + (1 - f) * d;
+  return y - groundY(x, s);
+}
+
 function snowMaterial() {
   const mat = new THREE.MeshLambertMaterial({ color: '#f7f5ff', vertexColors: true });
   // 가까운 눈에만 살짝 반짝임
@@ -38,6 +51,17 @@ function snowMaterial() {
         #include <opaque_fragment>`);
   };
   return mat;
+}
+
+// 소품이 막는 자리를 원으로 나타낸다 (통나무는 원 여러 개)
+function propSolids(p) {
+  const one = (r, h, dx = 0, ds = 0) => ({ x: p.x + dx, s: p.s + ds, r: r * p.scale, top: p.y + h * p.scale, kind: p.kind });
+  if (p.kind === 'rock_a') return [one(0.95, 1.2)];
+  if (p.kind === 'rock_b') return [one(0.95, 1.6)];
+  if (p.kind.startsWith('snowball')) return [one(0.55, 1.1)];
+  if (p.kind !== 'log') return [];
+  const c = Math.cos(p.turn) * p.scale, n = Math.sin(p.turn) * p.scale;
+  return [-1.4, -0.7, 0, 0.7, 1.4].map((t) => one(0.42, 0.75, c * t, n * t));
 }
 
 class Chunk {
@@ -113,6 +137,7 @@ class Chunk {
   plantTrees() {
     const s0 = this.index * CHUNK, R = rng(this.index + 1000);
     for (const k of KINDS) this.trees[k].count = 0;
+    this.solids = this.props.flatMap(propSolids);
 
     // 가장자리 숲: 트랙에서 멀어질수록 간격이 넓어진다
     for (const side of [-1, 1]) {
@@ -157,6 +182,9 @@ class Chunk {
     mesh.setMatrixAt(i, m.compose(p, q, v));
     const t = 0.88 + 0.12 * R();
     mesh.setColorAt(i, c.setRGB(t, t, t + (1 - t) * 0.4));
+    if (Math.abs(x - centerX(s)) < halfWidth(s) + 1.5) {
+      this.solids.push({ x, s, r: (kind === 'small' ? 0.7 : 0.5) * size, top: groundY(x, s) + 2.2 * size, kind: 'tree' });
+    }
     mesh.count = i + 1;
   }
 
@@ -188,11 +216,23 @@ export class World {
     this.originY = 0;
     this.props = new PropField(scene, props, this.treeMat);
     this.chunks = [];
+    this.near = [];
     for (let i = 0; i < AHEAD + BEHIND + 1; i++) {
       const c = new Chunk(this);
       this.chunks.push(c);
       scene.add(c.group);
     }
+  }
+
+  // s 근처의 막는 것들
+  obstacles(s) {
+    const near = this.near;
+    near.length = 0;
+    for (const c of this.chunks) {
+      if (c.index === null || (c.index + 1) * CHUNK < s - 5 || c.index * CHUNK > s + 8) continue;
+      for (const o of c.solids) if (o.s > s - 5 && o.s < s + 8) near.push(o);
+    }
+    return near;
   }
 
   // 실제 위치(x, y, s) -> 화면 좌표. 아주 멀리 가도 숫자가 커지지 않아 떨림이 없다.

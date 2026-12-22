@@ -1,5 +1,6 @@
 // 주인공: character.glb를 불러오고 동작을 부드럽게 이어 재생한다 (앞이 +Z)
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from './models.js';
 import url from '../assets/models/character.glb?url';
 
@@ -20,13 +21,30 @@ export const ACTIONS = {
   getup: { fade: 0.1 },
 };
 
+// 같은 뼈대를 쓰는 조각들을 꼭짓점 색으로 합쳐 한 번에 그린다 (재질 22개 -> 그리기 호출 1번)
+function mergeSkin(root) {
+  const parts = [];
+  root.traverse((o) => { if (o.isSkinnedMesh) parts.push(o); });
+  const [first] = parts;
+  const geos = parts.map((o) => {
+    const g = o.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'skinIndex', 'skinWeight'].includes(name)) g.deleteAttribute(name);
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), { r, g: gg, b } = o.material.color;
+    for (let i = 0; i < n; i++) col.set([r, gg, b], i * 3);
+    return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  });
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.name = 'Hero';
+  first.parent.add(mesh);
+  mesh.bind(first.skeleton, first.bindMatrix);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // 뼈로 움직이면 원래 크기 상자를 벗어난다
+  for (const o of parts) o.removeFromParent();
+}
+
 export async function loadCharacter() {
   const { scene: root, animations } = await loadGLTF(url);
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = o.receiveShadow = true;
-    o.frustumCulled = false; // 뼈로 움직이면 원래 크기 상자를 벗어난다
-  });
+  mergeSkin(root);
   const mixer = new THREE.AnimationMixer(root);
   const tracks = {};
   for (const clip of animations) {

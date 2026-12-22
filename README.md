@@ -75,7 +75,10 @@ python blender/preview_props.py
 - `src/models.js`: glb 불러오기
 - `src/character.js`: 주인공 불러오기와 동작 이어 재생하기
 - `src/viewer.js`: 캐릭터와 동작 보기 화면
-- `src/main.js`: 화면 구성과 구경용 카메라
+- `src/main.js`: 화면 구성, 매 프레임 진행 (`?tour`를 붙이면 구경용 카메라)
+- `src/player.js`: 스키 물리 (화면과 무관한 계산만)
+- `src/rider.js`: 동작 고르기, 경사에 몸 맞추기, 따라가는 카메라
+- `src/input.js`: 키보드와 터치 버튼
 
 ## 진행 상황
 
@@ -83,8 +86,17 @@ python blender/preview_props.py
 - [x] 2. 캐릭터 모델링
 - [x] 3. 뼈대와 동작
 - [x] 4. 배경 소품
-- [ ] 5. 내려가기
+- [x] 5. 내려가기
 - [ ] 6. 장애물
 - [ ] 7. 눈사태
 - [ ] 8. 점프와 묘기
 - [ ] 9. 마무리
+
+## 조작
+
+![내려가기](docs/ride.png)
+
+| 동작 | 키보드 | 휴대폰, 태블릿 |
+|---|---|---|
+| 방향 | ← → 또는 A D | 왼쪽 화살표 버튼 |
+| 웅크려 가속 | ↓ 또는 S | 웅크리기 버튼 |
