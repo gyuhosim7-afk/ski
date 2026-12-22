@@ -5,7 +5,7 @@ import { centerX, halfWidth, surfaceY } from './track.js';
 const G = 9.8;
 const PULL = 1.75;                            // 내리막 힘을 실제보다 키워 시원하게 달린다
 const FRICTION = 0.030;                       // 눈과의 마찰
-const DRAG = 0.0080, DRAG_TUCK = 0.0038;      // 공기 저항. 웅크리면 크게 줄어 가속된다
+const DRAG = 0.0080, DRAG_TUCK = 0.00325;      // 공기 저항. 웅크리면 크게 줄어 가속된다
 const TURN_RATE = 1.9, TURN_TUCK = 1.25;      // 초당 도는 각도(rad)
 const COUNTER = 1.5;                          // 반대쪽으로 뒤집을 때는 더 빨리 돈다
 const STRAIGHTEN = 3.4;                       // 키를 놓으면 트랙 방향으로 펴지는 빠르기
