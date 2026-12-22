@@ -1,7 +1,7 @@
 // 게임 한 판의 흐름: 시작 화면 -> 타기 -> 눈사태에 묻히면 끝 -> 다시. 화면 글자와 소리도 여기서 맡는다.
 import * as THREE from 'three';
 import { createInput } from './input.js';
-import { Player } from './player.js';
+import { DRIFT_READY, Player } from './player.js';
 import { Avalanche } from './avalanche.js';
 import { ChaseCamera, Rider, frontView } from './rider.js';
 import { Slide } from './slide.js';
@@ -84,6 +84,11 @@ export function createGame({ scene, camera, world, hero, props, state, s0, seed 
       sound.play('land', Math.min(1, e.air));
       spray.burst(player, 14 + e.air * 22);
       chase.kick = Math.max(chase.kick, Math.min(0.4, e.air * 0.3));
+    } else if (type === 'grab') {
+      sound.play('grab', e.power);
+      rider.squash = 0.45 + 0.55 * e.power;
+      chase.punch = e.power;
+      spray.burst(player, 10 + e.power * 26);
     } else sound.play(type);
   };
 
@@ -99,7 +104,7 @@ export function createGame({ scene, camera, world, hero, props, state, s0, seed 
     set('fuel', Math.round(player.fuel * 100), (v) => { $('fuel').style.transform = `scaleX(${v / 100})`; });
     set('burn', player.burning, (v) => $('fuel').classList.toggle('burn', v));
     set('charge', Math.round(player.charge * 50), (v) => { $('charge').style.transform = `scaleX(${v / 50})`; });
-    set('ready', player.charge >= 0.3, (v) => $('charge').classList.toggle('ready', v));
+    set('ready', player.charge >= DRIFT_READY, (v) => $('charge').classList.toggle('ready', v));
   };
 
   const setMute = (on) => { sound.mute(on); $('mute').textContent = on ? '소리 켜기' : '소리 끄기'; };

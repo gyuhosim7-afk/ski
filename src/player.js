@@ -10,11 +10,14 @@ const TURN_RATE = 1.9, TURN_TUCK = 1.25;      // 초당 도는 각도(rad)
 const COUNTER = 1.5;                          // 반대쪽으로 뒤집을 때는 더 빨리 돈다
 const STRAIGHTEN = 3.4;                       // 키를 놓으면 트랙 방향으로 펴지는 빠르기
 const MAX_ANGLE = 0.95;                       // 트랙 방향에서 이 이상은 돌지 않는다
-const DRIFT_TURN = 2.7;                       // 드리프트 중 초당 도는 각도(rad)
-const DRIFT_SLIP = 0.72;                      // 진행 방향보다 스키가 더 돌아간 각도(rad)
-const DRIFT_FULL = 0.9;                       // 게이지가 가득 차는 시간(초)
-const DRIFT_READY = 0.3;                      // 이만큼은 차야 부스터가 나간다
-const BOOST_TIME = 1.1, BOOST_PUSH = 13;      // 가득 찼을 때 부스터 시간(초)과 미는 힘(m/s²)
+const DRIFT_TURN = 3.0;                       // 드리프트 중 초당 도는 각도(rad)
+const DRIFT_SLIP = 0.80;                      // 진행 방향보다 스키가 더 돌아간 각도(rad)
+const DRIFT_MIN = 0.26;                       // 톡 눌러도 이만큼은 미끄러진다(초)
+const DRIFT_FULL = 0.75;                      // 게이지가 가득 차는 시간(초)
+const DRIFT_FUEL = 0.15;                      // 드리프트 1초에 차는 부스터 연료
+export const DRIFT_READY = 0.22;                     // 이만큼은 차야 부스터가 나간다
+const BOOST_KICK = 3.6;                       // 드리프트를 놓는 순간 붙는 속도(m/s)
+const BOOST_TIME = 0.8, BOOST_PUSH = 13;      // 그 뒤로 미는 시간(초)과 힘(m/s²)
 const TOP_SPEED = 42;
 const FALL = G * 1.7;                         // 공중에서 떨어지는 빠르기
 const JUMP = 8.6;                             // 스페이스 점프로 솟는 속도(m/s)
@@ -39,7 +42,11 @@ export class Player {
     this.heading = trackAngle(s);
     this.speed = 0;
     this.slip = 0;        // 드리프트로 스키가 옆으로 틀어진 각도 (+ = 오른쪽)
+    this.slipRate = 0;
     this.drifting = false;
+    this.driftDir = 0;
+    this.driftTime = 0;
+    this.wantDrift = 0;
     this.charge = 0;      // 드리프트 게이지 0~1
     this.boost = 0;       // 남은 부스터 시간(초)
     this.turnRate = 0;    // 지금 실제로 돌고 있는 빠르기
@@ -73,6 +80,7 @@ export class Player {
       if (taps.has('up')) this.startTrick('flip', 1);
       else if (taps.has('left')) this.startTrick('spin', -1);
       else if (taps.has('right')) this.startTrick('spin', 1);
+      if (taps.has('drift')) this.wantDrift = 0.15; // 아주 짧게 톡 눌러도 놓치지 않게
       if (taps.has('jump')) this.wantJump = 0.15; // 착지 직전에 눌러도 먹히게
       taps.clear();
     }
@@ -95,12 +103,13 @@ export class Player {
     const grip = this.airborne ? 0.4 : Math.min(1, 0.35 + this.speed / 8);
     this.drift(dt, input);
     const { drifting } = this;
-    let want = input.turn * (drifting ? DRIFT_TURN : tuck ? TURN_TUCK : TURN_RATE) * grip;
+    let want = input.turn * (tuck ? TURN_TUCK : TURN_RATE) * grip;
+    if (drifting) want = this.driftDir * (input.turn === this.driftDir ? DRIFT_TURN : 0.4) * grip;
     const off = this.heading - track;
     if (off * want < 0) want *= COUNTER;
-    if (!input.turn && !this.airborne) want = Math.max(-TURN_RATE, Math.min(TURN_RATE, -off * STRAIGHTEN));
+    if (!input.turn && !this.airborne && !drifting) want = Math.max(-TURN_RATE, Math.min(TURN_RATE, -off * STRAIGHTEN));
     if (off * want > 0) want *= Math.max(0, 1 - (Math.abs(off) / MAX_ANGLE) ** 3);
-    this.turnRate = approach(this.turnRate, want, 13, dt);
+    this.turnRate = approach(this.turnRate, want, drifting ? 18 : 13, dt);
     this.heading += this.turnRate * dt;
 
     const sin = Math.sin(this.heading), cos = Math.cos(this.heading);
@@ -207,7 +216,7 @@ export class Player {
     this.timer = CRASH_TIME;
     this.trick = null;
     this.tricks = [];
-    this.boost = this.charge = 0;
+    this.boost = this.charge = this.wantDrift = 0;
     this.drifting = false;
     this.events.push({ type: 'crash', why });
   }
@@ -215,7 +224,7 @@ export class Player {
   bury() {
     this.state = 'buried';
     this.trick = null;
-    this.boost = this.charge = 0;
+    this.boost = this.charge = this.wantDrift = 0;
     this.burning = this.drifting = false;
   }
 
@@ -243,19 +252,59 @@ export class Player {
     this.fuel = Math.max(0, this.fuel - dt / FUEL_TIME);
   }
 
-  // 드리프트: 키를 누른 채 방향을 틀면 스키가 옆으로 미끄러진다. 끌수록 게이지가 차고, 놓으면 튀어 나간다
+  // 드리프트. 누르면 앞코가 홱 꺾이고(kick), 끄는 동안 각도를 버티고, 놓으면 앞코 쪽으로 착 붙는다(grab)
   drift(dt, input) {
     this.boost = Math.max(0, this.boost - dt);
-    const on = input.drift && !this.airborne && this.speed > 5;
-    this.drifting = on && (input.turn !== 0 || Math.abs(this.slip) > 0.25);
-    const goal = on ? input.turn * DRIFT_SLIP : 0;
-    this.slip = approach(this.slip, goal, on ? 9 : 7, dt);
-    if (on && input.turn) this.charge = Math.min(1, this.charge + (Math.abs(this.slip) / DRIFT_SLIP) * dt / DRIFT_FULL);
-    if (!input.drift && this.charge > 0) {
-      if (this.airborne) return; // 뛰어오른 동안에는 착지할 때까지 아껴 둔다
-      if (this.charge >= DRIFT_READY) { this.boost = BOOST_TIME * this.charge; this.events.push({ type: 'boost' }); }
-      this.charge = 0;
+    this.wantDrift -= dt;
+    const can = this.speed > 5 && !(this.airborne && this.airTime > 0.15); // 잔둔덕에서 살짝 뜬 것은 끊지 않는다
+    if (this.drifting) {
+      this.driftTime += dt;
+      if (!can) this.drifting = false; // 뛰어올랐다. 게이지는 착지할 때까지 아껴 둔다
+      else if (input.drift && input.turn && input.turn !== this.driftDir) this.kick(input.turn); // 반대로 휙 뒤집기
+      else if (!input.drift && this.driftTime >= DRIFT_MIN) this.grab(input);
+    } else if (can && !this.airborne) {
+      if ((input.drift || this.wantDrift > 0) && input.turn) this.kick(input.turn);
+      else if (!input.drift && this.charge > 0) this.grab(input);
     }
+
+    // 각도는 용수철처럼 움직인다: 빠르게 꺾여 살짝 지나쳤다가 자리를 잡는다
+    const { drifting } = this;
+    const goal = drifting ? this.driftDir * (input.turn === this.driftDir ? DRIFT_SLIP : DRIFT_SLIP * 0.7) : 0;
+    const w = drifting ? 19 : 25, damp = drifting ? 0.7 : 0.62;
+    this.slipRate += (w * w * (goal - this.slip) - 2 * damp * w * this.slipRate) * dt;
+    this.slip += this.slipRate * dt;
+
+    if (drifting && !this.airborne) {
+      const slide = Math.min(1, Math.abs(this.slip) / DRIFT_SLIP), was = this.charge;
+      this.charge = Math.min(1, was + slide * dt / DRIFT_FULL);
+      this.fuel = Math.min(1, this.fuel + slide * dt * DRIFT_FUEL);
+      if (was < 1 && this.charge === 1) this.events.push({ type: 'full' });
+    }
+  }
+
+  kick(dir) {
+    this.drifting = true;
+    this.driftDir = dir;
+    this.driftTime = 0;
+    this.wantDrift = 0;
+    this.events.push({ type: 'drift' });
+  }
+
+  // 날이 눈을 무는 순간: 진행 방향이 앞코 쪽으로 단번에 옮겨 가고, 모은 만큼 튀어 나간다
+  grab(input) {
+    this.drifting = false;
+    const off = this.heading - trackAngle(this.s);
+    if (input.turn !== -Math.sign(this.slip)) { // 반대로 꺾으며 놓으면 곧게 빠져나온다
+      const room = off * this.slip > 0 ? Math.max(0, 1 - Math.abs(off) / MAX_ANGLE) : 1;
+      const bite = this.slip * 0.45 * room;
+      this.heading += bite;
+      this.slip -= bite;
+    }
+    const power = this.charge >= DRIFT_READY ? this.charge : 0;
+    this.charge = 0;
+    this.speed = Math.min(TOP_SPEED, this.speed + BOOST_KICK * power);
+    this.boost = Math.max(this.boost, BOOST_TIME * power);
+    this.events.push({ type: 'grab', power });
   }
 
   // 트랙 밖 깊은 눈: 안쪽으로 밀리고 느려진다

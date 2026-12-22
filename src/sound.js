@@ -83,6 +83,14 @@ export class Sound {
 
   play(name, power = 1) {
     if (name === 'jump') { this.burst('bandpass', 500, 1700, 0.28, 0.35); this.tone(210, 420, 0.18, 0.12); }
+    if (name === 'drift') { this.burst('bandpass', 2600, 900, 0.16, 0.4); this.tone(260, 130, 0.09, 0.14, { type: 'triangle' }); }
+    if (name === 'full') this.tone(988, 1319, 0.1, 0.1, { type: 'triangle' });
+    // 착: 짧고 단단한 소리 뒤에 바람이 터진다
+    if (name === 'grab') {
+      this.tone(210, 62, 0.09, 0.5);
+      this.burst('highpass', 3200, 1400, 0.06, 0.45);
+      if (power) { this.burst('bandpass', 500, 2600, 0.45, 0.5 * power, 0.03); this.tone(240, 620, 0.28, 0.13 * power, { type: 'triangle', delay: 0.03 }); }
+    }
     if (name === 'spin') this.burst('bandpass', 700, 2600, 0.45, 0.3);
     if (name === 'land') { this.tone(120, 48, 0.2, 0.4 * power); this.burst('lowpass', 1600, 300, 0.3, 0.35 * power); }
     if (name === 'crash') { this.tone(150, 38, 0.4, 0.6); this.burst('lowpass', 2200, 160, 0.7, 0.7); this.burst('highpass', 1800, 900, 0.5, 0.2, 0.25); }
