@@ -11,6 +11,7 @@ import { loadCharacter } from './character.js';
 import { createInput } from './input.js';
 import { Player } from './player.js';
 import { ChaseCamera, Rider } from './rider.js';
+import { Spray } from './spray.js';
 import { baseY, centerX, groundY, tourX } from './track.js';
 import tallUrl from '../assets/models/tree_tall.glb?url';
 import smallUrl from '../assets/models/tree_small.glb?url';
@@ -100,7 +101,9 @@ async function start() {
   // ── 내려가기 ─────────────────────────────────
   function startPlay(hero) {
     const player = new Player(s0), input = createInput();
-    const rider = new Rider(scene, hero, world), chase = new ChaseCamera(camera, world);
+    const rider = new Rider(scene, hero, world), chase = new ChaseCamera(camera, world), spray = new Spray(scene, world);
+    addEventListener('resize', () => { chase.baseFov = camera.fov; });
+    const gauge = document.getElementById('gauge');
     const speedText = document.getElementById('speed'), hint = document.getElementById('hint');
     document.body.classList.add('playing');
     const go = () => { player.moving = true; hint.classList.add('done'); };
@@ -108,16 +111,22 @@ async function start() {
     addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); go(); } });
     renderer.domElement.addEventListener('pointerdown', go);
     Object.assign(state, { player, input, rider, chase, go });
-    let shown = -1;
+    let shown = -1, filled = -1;
     world.update(player.s, Infinity);
     return (dt) => {
       player.update(dt, input, world.obstacles(player.s));
       world.update(player.s);
       rider.update(dt, player, input);
       chase.update(dt, player);
+      spray.update(dt, player);
       settle(chase.at.x, chase.at.y, chase.at.s);
       const kmh = Math.round(player.speed * 3.6);
       if (kmh !== shown) speedText.textContent = shown = kmh;
+      const fill = player.boost > 0 ? player.boost / 1.1 : player.charge;
+      if (fill !== filled) {
+        gauge.style.transform = `scaleX(${filled = fill})`;
+        gauge.classList.toggle('ready', player.boost > 0 || fill >= 0.3);
+      }
     };
   }
 

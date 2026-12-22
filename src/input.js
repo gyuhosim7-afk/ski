@@ -1,11 +1,12 @@
-// 키보드와 터치 버튼을 하나의 상태로 모은다: turn(-1 왼쪽 ~ 1 오른쪽), tuck
-const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'tuck', KeyS: 'tuck' };
+// 키보드와 터치 버튼을 하나의 상태로 모은다: turn(-1 왼쪽 ~ 1 오른쪽), tuck, drift
+const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'tuck', KeyS: 'tuck', KeyZ: 'drift', KeyX: 'drift', KeyK: 'drift' };
 
 export function createInput() {
-  const held = { left: new Set(), right: new Set(), tuck: new Set() };
+  const held = { left: new Set(), right: new Set(), tuck: new Set(), drift: new Set() };
   const input = {
     get turn() { return (held.right.size ? 1 : 0) - (held.left.size ? 1 : 0); },
     get tuck() { return held.tuck.size > 0; },
+    get drift() { return held.drift.size > 0; },
     onFirst: null, // 처음 누른 순간 한 번
   };
   const press = (name, id) => {
