@@ -1,6 +1,7 @@
 // 끝없는 트랙: 40m짜리 눈밭 조각을 앞에 깔고, 지나간 조각은 앞으로 옮겨 다시 쓴다.
 import * as THREE from 'three';
-import { baseY, centerX, groundY, halfWidth, tourX } from './track.js';
+import { baseY, centerX, groundY, halfWidth, rampZone, tourX } from './track.js';
+import { decorate, PropField } from './props.js';
 import { noise2, rng } from './random.js';
 
 export const CHUNK = 40;
@@ -75,7 +76,9 @@ class Chunk {
   build(index) {
     this.index = index;
     this.buildGround();
+    this.props = decorate(index, CHUNK);
     this.plantTrees();
+    this.world.props.dirty = true;
   }
 
   buildGround() {
@@ -123,7 +126,7 @@ class Chunk {
           if (noise2(x / 15, s / 15) < -0.55) continue; // 군데군데 빈터
           const kind = d < 8 ? (roll < 0.42 ? 'small' : roll < 0.52 ? 'old' : 'tall')
             : roll < 0.16 ? 'small' : roll < 0.19 ? 'old' : 'tall';
-          this.plant(kind, x, s, 0.78 + 0.5 * big, R);
+          this.plant(kind, x, s, 0.78 + 0.5 * big, R, this.blocked(x, s));
         }
       }
     }
@@ -134,13 +137,19 @@ class Chunk {
       const x = centerX(s) + (R() * 2 - 1) * (halfWidth(s) - 2);
       const roll = R();
       if (R() < 0.3 || Math.abs(x - tourX(s)) < 5) continue;
-      this.plant(roll < 0.6 ? 'small' : roll < 0.85 ? 'tall' : 'old', x, s, 0.75 + 0.3 * R(), R);
+      this.plant(roll < 0.6 ? 'small' : roll < 0.85 ? 'tall' : 'old', x, s, 0.75 + 0.3 * R(), R, this.blocked(x, s) || rampZone(x, s) > 0);
     }
   }
 
-  plant(kind, x, s, size, R) {
+  // 소품이 놓인 자리에는 나무를 심지 않는다
+  blocked(x, s) {
+    return this.props.some((p) => Math.hypot(p.x - x, p.s - s) < p.clear
+      || (p.kind === 'cabin' && Math.hypot((p.x + centerX(p.s)) / 2 - x, p.s - 9 - s) < 9)); // 오두막은 내려오며 보이게 앞을 틔운다
+  }
+
+  plant(kind, x, s, size, R, skip) {
     const mesh = this.trees[kind], i = mesh.count;
-    if (i >= CAPACITY[kind]) return;
+    if (skip || i >= CAPACITY[kind]) { R(); R(); return; } // 난수 순서를 지켜 다른 나무 자리가 바뀌지 않게
     const { m, p, q, v, c, up } = this.world.tmp;
     p.set(x, groundY(x, s) - 0.1, -(s - this.index * CHUNK));
     q.setFromAxisAngle(up, R() * Math.PI * 2);
@@ -165,8 +174,8 @@ class Chunk {
 }
 
 export class World {
-  // models: { tall: {high, low}, small: ..., old: ... }
-  constructor(scene, models) {
+  // models: { tall: {high, low}, small: ..., old: ... }, props: { rock_a: {body, glow}, ... }
+  constructor(scene, models, props) {
     this.scene = scene;
     this.models = models;
     this.snowMat = snowMaterial();
@@ -177,6 +186,7 @@ export class World {
     };
     this.origin = 0; // 화면 좌표의 z=0, y=0에 해당하는 거리 s
     this.originY = 0;
+    this.props = new PropField(scene, props, this.treeMat);
     this.chunks = [];
     for (let i = 0; i < AHEAD + BEHIND + 1; i++) {
       const c = new Chunk(this);
@@ -201,12 +211,13 @@ export class World {
       budget--;
     }
     const o = Math.floor(s / 400) * 400;
-    if (o !== this.origin) { this.origin = o; this.originY = baseY(o); }
+    if (o !== this.origin) { this.origin = o; this.originY = baseY(o); this.props.dirty = true; }
     for (const c of this.chunks) {
       if (c.index === null) continue;
       c.group.position.set(0, -this.originY, -(c.index * CHUNK - this.origin));
       const lod = c.index - cur >= LOD_AT;
       if (lod !== c.lod) c.finish(lod);
     }
+    this.props.refresh(this);
   }
 }

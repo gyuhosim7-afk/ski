@@ -4,7 +4,9 @@ import { createSky, LIGHT_DIR } from './dusk.js';
 import { createMountains } from './mountains.js';
 import { createSnowfall } from './snowfall.js';
 import { loadBaked } from './models.js';
+import { loadProps } from './props.js';
 import { World } from './world.js';
+import * as track from './track.js';
 import { baseY, groundY, tourX } from './track.js';
 import tallUrl from '../assets/models/tree_tall.glb?url';
 import smallUrl from '../assets/models/tree_small.glb?url';
@@ -60,12 +62,12 @@ async function start() {
     const [high, low] = await Promise.all([loadBaked(hi), loadBaked(lo)]);
     return { high, low };
   };
-  const [tall, small, old] = await Promise.all([pair(tallUrl, tallLod), pair(smallUrl, smallLod), pair(oldUrl, oldLod)]);
+  const [tall, small, old, props] = await Promise.all([pair(tallUrl, tallLod), pair(smallUrl, smallLod), pair(oldUrl, oldLod), loadProps()]);
 
   const sky = createSky(), mountains = createMountains(), snow = createSnowfall();
   scene.add(sky, mountains, snow.points);
   const moveSun = setupLights(scene);
-  const world = new World(scene, { tall, small, old });
+  const world = new World(scene, { tall, small, old }, props);
 
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -112,7 +114,7 @@ async function start() {
     renderer.render(scene, camera);
     cover.classList.add('done');
   });
-  window.ski = { state, world, renderer, scene, camera };
+  window.ski = { state, world, renderer, scene, camera, track };
 }
 
 start().catch((err) => {

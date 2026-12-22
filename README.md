@@ -25,6 +25,8 @@ python blender/trees.py
 python blender/preview_trees.py
 python blender/character.py
 python blender/preview_character.py
+python blender/props.py
+python blender/preview_props.py
 ```
 
 | 파일 | 내용 | 높이 | 삼각형 |
@@ -33,6 +35,13 @@ python blender/preview_character.py
 | `assets/models/tree_small.glb` | 작고 통통한 침엽수 | 2.6m | 899 |
 | `assets/models/tree_old.glb` | 기울어진 고목 | 5.5m | 1,055 |
 | `assets/models/character.glb` | 주인공 (Body, Goggles, Ski_L/R, Pole_L/R) + 뼈 24개 + 동작 12개 | 1.7m | 7,812 |
+| `rock_a` `rock_b` | 윗면에 눈 쌓인 바위 | 1.3 / 1.8m | 328 / 508 |
+| `log` | 쓰러진 통나무 | 1.1m | 620 |
+| `ramp` | 다진 눈 점프대 + 파란 깃발 | 2.7m | 544 |
+| `flag_red` `flag_blue` | 코스 깃발 | 1.8m | 192 |
+| `fence` | 나무 울타리 한 칸 (3m) | 1.1m | 363 |
+| `cabin` | 불 켜진 오두막 | 6.4m | 약 3,900 |
+| `snowball_a` `b` `c` | 눈사태용 눈덩이 | 1.2~1.5m | 132~388 |
 | `assets/models/lod/*.glb` | 멀리 보이는 나무용 저폴리 버전 | 같음 | 129~227 |
 
 ![나무](docs/trees.png)
@@ -40,6 +49,8 @@ python blender/preview_character.py
 ![주인공](docs/character.png)
 
 캐릭터와 동작을 보려면 `npm run dev` 후 `/viewer.html`을 연다.
+
+![소품](docs/props.png)
 
 ### 동작
 
@@ -57,6 +68,7 @@ python blender/preview_character.py
 
 - `src/track.js`: 트랙 모양(굽이, 경사, 눈 언덕). 화면과 무관한 순수 함수
 - `src/world.js`: 끝없는 눈밭 조각과 나무 배치
+- `src/props.js`: 소품 배치와 그리기 (점프대와 오두막 자리는 `track.js`)
 - `src/dusk.js`: 하늘, 빛 방향, 안개 색
 - `src/mountains.js`: 설산 3겹
 - `src/snowfall.js`: 내리는 눈
@@ -70,7 +82,7 @@ python blender/preview_character.py
 - [x] 1. 눈과 나무가 있는 트랙
 - [x] 2. 캐릭터 모델링
 - [x] 3. 뼈대와 동작
-- [ ] 4. 배경 소품
+- [x] 4. 배경 소품
 - [ ] 5. 내려가기
 - [ ] 6. 장애물
 - [ ] 7. 눈사태
