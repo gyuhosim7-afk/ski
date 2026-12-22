@@ -1,6 +1,6 @@
 // 스키 타는 사람의 물리. 화면과 무관하게 계산만 한다.
 //   x, s, y: 위치   heading: 진행 방향(0 = 곧장 아래로, + = 오른쪽)   speed: 눈 위를 미끄러지는 빠르기(m/s)
-import { centerX, halfWidth, surfaceY } from './track.js';
+import { centerX, halfWidth, onRamp, surfaceY } from './track.js';
 
 const G = 9.8;
 const PULL = 1.75;                            // 내리막 힘을 실제보다 키워 시원하게 달린다
@@ -16,6 +16,14 @@ const DRIFT_FULL = 0.9;                       // 게이지가 가득 차는 시�
 const DRIFT_READY = 0.3;                      // 이만큼은 차야 부스터가 나간다
 const BOOST_TIME = 1.1, BOOST_PUSH = 13;      // 가득 찼을 때 부스터 시간(초)과 미는 힘(m/s²)
 const TOP_SPEED = 42;
+const FALL = G * 1.7;                         // 공중에서 떨어지는 빠르기
+const JUMP = 8.6;                             // 스페이스 점프로 솟는 속도(m/s)
+export const TRICKS = { spin: { time: 0.68, fuel: 0.34 }, flip: { time: 0.76, fuel: 0.45 } };
+const TRICK_OK = 0.86;                        // 이만큼 돌았으면 착지를 봐준다
+const FUEL_TIME = 2.4;                        // 부스터 게이지가 가득일 때 쓸 수 있는 시간(초)
+export const CRASH_TIME = 1.35, GETUP_TIME = 1.5;
+const SAFE_TIME = 1.6;                        // 일어난 직후 부딪히지 않는 시간(초)
+const HANDS_OFF = { turn: 0, tuck: false, drift: false, boost: false };
 const STEP = 1 / 120;
 
 const trackAngle = (s) => Math.atan((centerX(s + 2) - centerX(s - 2)) / 4);
@@ -41,22 +49,50 @@ export class Player {
     this.landed = 0;      // 방금 끝난 체공 시간. 읽은 쪽에서 0으로 되돌린다
     this.slope = 0;       // 진행 방향 경사 (내리막이 +)
     this.moving = false;
+    this.state = 'ride';  // ride, crash(넘어짐), getup(일어남), buried(눈사태에 묻힘)
+    this.timer = 0;
+    this.safe = 0;
+    this.big = false;     // 점프나 점프대로 뜬 것. 이때만 묘기를 부린다
+    this.jumped = false;
+    this.wantJump = 0;
+    this.trick = null;    // { name, dir, t, time }
+    this.tricks = [];     // 이번 공중에서 성공한 묘기들
+    this.fuel = 0;        // 부스터 게이지 0~1
+    this.burning = false;
+    this.events = [];     // 소리와 글자로 알릴 일들. 읽은 쪽에서 비운다
   }
 
-  // obstacles: [{x, s, r}] 지나갈 수 없는 것들. 지금은 옆으로 비껴 미끄러지기만 한다
+  get boosting() { return this.boost > 0 || this.burning; }
+
+  // obstacles: [{x, s, r, top}] 부딪히면 넘어지는 것들
+  // input.taps: 이번 프레임에 새로 누른 키들 (jump, up, left, right)
   update(dt, input, obstacles = []) {
-    if (!this.moving) return;
+    const { taps } = input;
+    if (!this.moving) { taps?.clear(); return; }
+    if (taps?.size) {
+      if (taps.has('up')) this.startTrick('flip', 1);
+      else if (taps.has('left')) this.startTrick('spin', -1);
+      else if (taps.has('right')) this.startTrick('spin', 1);
+      if (taps.has('jump')) this.wantJump = 0.15; // 착지 직전에 눌러도 먹히게
+      taps.clear();
+    }
     // 프레임 시간을 남김없이 나눠 쓴다. 자투리를 다음 프레임으로 넘기면 화면이 떨린다
     const n = Math.ceil(dt / STEP - 1e-6);
     for (let i = 0; i < n; i++) this.step(dt / n, input, obstacles);
   }
 
-  step(dt, input, obstacles) {
+  step(dt, keys, obstacles) {
+    this.stand(dt);
+    const input = this.state === 'ride' ? keys : HANDS_OFF;
+    if (this.state !== 'ride') this.speed *= Math.exp(-(this.state === 'getup' ? 6 : 2) * dt);
+    this.wantJump -= dt;
+    if (this.wantJump > 0 && this.state === 'ride' && (!this.airborne || (!this.big && this.airTime < 0.2))) this.jump();
+    this.burn(dt, input);
     const track = trackAngle(this.s);
     const tuck = input.tuck;
 
     // 방향: 누르면 돌고, 놓으면 곧 트랙 방향으로 펴진다
-    const grip = this.airborne ? 0.25 : Math.min(1, 0.35 + this.speed / 8);
+    const grip = this.airborne ? 0.4 : Math.min(1, 0.35 + this.speed / 8);
     this.drift(dt, input);
     const { drifting } = this;
     let want = input.turn * (drifting ? DRIFT_TURN : tuck ? TURN_TUCK : TURN_RATE) * grip;
@@ -79,8 +115,9 @@ export class Player {
       const carve = 0.25 * Math.abs(this.turnRate) * Math.min(1, this.speed / 10); // 날을 세우면 조금 느려진다
       let a = PULL * G * incline - G * FRICTION - (tuck && !drifting ? DRAG_TUCK : DRAG) * this.speed ** 2 - carve;
       if (drifting) a -= 1.5 * Math.abs(this.slip);
-      if (this.speed < 15) a = Math.max(a, (15 - this.speed) * 0.7); // 출발할 때와 둔덕에서는 폴로 민다
-      if (this.boost > 0) a += BOOST_PUSH;
+      if (this.state === 'ride' && this.speed < 15) a = Math.max(a, (15 - this.speed) * 0.7); // 출발할 때와 둔덕에서는 폴로 민다
+      if (this.boosting) a += BOOST_PUSH;
+      if (this.state !== 'ride') a = Math.min(a, 0);
       this.speed = Math.min(TOP_SPEED, Math.max(0, this.speed + a * dt));
     } else {
       this.speed -= 0.0015 * this.speed ** 2 * dt;
@@ -90,18 +127,20 @@ export class Player {
     this.x += sin * flat * dt;
     this.s += cos * flat * dt;
     this.stayOnTrack(dt, track);
-    for (const o of obstacles) this.pushOut(o);
+    for (const o of obstacles) this.touch(o);
 
     // 높이: 바닥이 발밑에서 더 빨리 꺼지면 뜬다
     const ground = surfaceY(this.x, this.s);
     if (this.airborne) {
-      this.vy -= G * 1.7 * dt;
+      this.vy -= FALL * dt;
       this.y += this.vy * dt;
       this.airTime += dt;
+      const { trick } = this;
+      if (trick && (trick.t += dt) >= trick.time) { this.tricks.push(trick.name); this.trick = null; }
       if (this.y <= ground) {
         this.y = ground;
         this.airborne = false;
-        this.landed = this.airTime;
+        this.land();
       }
     } else {
       const climb = (ground - here) / dt;
@@ -109,12 +148,99 @@ export class Player {
       if (fall > 0.10 && this.speed > 6) { // 점프대 끝
         this.airborne = true;
         this.airTime = 0;
+        this.big = onRamp(this.x, this.s);
+        this.jumped = false;
         this.y += this.vy * dt;
       } else {
         this.y = ground;
         this.vy = approach(this.vy, climb, 40, dt);
       }
     }
+  }
+
+  jump() {
+    this.wantJump = 0;
+    this.airborne = this.big = this.jumped = true;
+    this.airTime = 0;
+    this.vy = Math.min(this.vy, 5) + JUMP; // 달리던 경사의 오르내림에 더해 솟는다
+    for (let i = 0; i < 12 && this.timeToLand() < 0.95; i++) this.vy += 0.6; // 앞이 둔덕이어도 묘기 한 번 할 만큼은 뜨게
+    this.events.push({ type: 'jump' });
+  }
+
+  // 지금 속도로 날면 몇 초 뒤에 땅에 닿나
+  timeToLand() {
+    const sin = Math.sin(this.heading) * this.speed, cos = Math.cos(this.heading) * this.speed;
+    for (let t = 0.05; t < 2.5; t += 0.05) {
+      if (this.y + this.vy * t - 0.5 * FALL * t * t <= surfaceY(this.x + sin * t, this.s + cos * t)) return t;
+    }
+    return 2.5;
+  }
+
+  startTrick(name, dir) {
+    if (this.state !== 'ride' || !this.airborne || !this.big || this.trick) return;
+    if (this.timeToLand() < 0.3) return; // 이미 땅에 닿기 직전이면 무시한다
+    this.trick = { name, dir, t: 0, time: TRICKS[name].time };
+    this.events.push({ type: 'spin' });
+  }
+
+  land() {
+    const { trick, tricks } = this;
+    this.trick = null;
+    this.tricks = [];
+    if (this.state !== 'ride') return;
+    if (trick) {
+      if (trick.t < trick.time * TRICK_OK) return this.crash('trick'); // 다 돌기 전에 땅에 닿았다
+      tricks.push(trick.name);
+    }
+    this.landed = this.airTime;
+    if (this.airTime > 0.3) this.events.push({ type: 'land', air: this.airTime });
+    if (tricks.length) {
+      const gain = tricks.reduce((sum, name) => sum + TRICKS[name].fuel, 0) * (1 + 0.25 * (tricks.length - 1));
+      this.fuel = Math.min(1, this.fuel + gain);
+      this.events.push({ type: 'trick', tricks });
+    }
+  }
+
+  crash(why) {
+    if (this.state !== 'ride') return;
+    this.state = 'crash';
+    this.timer = CRASH_TIME;
+    this.trick = null;
+    this.tricks = [];
+    this.boost = this.charge = 0;
+    this.drifting = false;
+    this.events.push({ type: 'crash', why });
+  }
+
+  bury() {
+    this.state = 'buried';
+    this.trick = null;
+    this.boost = this.charge = 0;
+    this.burning = this.drifting = false;
+  }
+
+  // 넘어짐 -> 일어남 -> 다시 출발
+  stand(dt) {
+    this.safe -= dt;
+    if (this.state !== 'crash' && this.state !== 'getup') return;
+    if ((this.timer -= dt) > 0) return;
+    if (this.state === 'crash') {
+      this.state = 'getup';
+      this.timer = GETUP_TIME;
+    } else {
+      this.state = 'ride';
+      this.speed = Math.max(this.speed, 5);
+      this.heading = trackAngle(this.s);
+      this.safe = SAFE_TIME;
+    }
+  }
+
+  burn(dt, input) {
+    const was = this.burning;
+    this.burning = !!input.boost && this.fuel > (was ? 0 : 0.05);
+    if (!this.burning) return;
+    if (!was) this.events.push({ type: 'boost' });
+    this.fuel = Math.max(0, this.fuel - dt / FUEL_TIME);
   }
 
   // 드리프트: 키를 누른 채 방향을 틀면 스키가 옆으로 미끄러진다. 끌수록 게이지가 차고, 놓으면 튀어 나간다
@@ -127,7 +253,7 @@ export class Player {
     if (on && input.turn) this.charge = Math.min(1, this.charge + (Math.abs(this.slip) / DRIFT_SLIP) * dt / DRIFT_FULL);
     if (!input.drift && this.charge > 0) {
       if (this.airborne) return; // 뛰어오른 동안에는 착지할 때까지 아껴 둔다
-      if (this.charge >= DRIFT_READY) this.boost = BOOST_TIME * this.charge;
+      if (this.charge >= DRIFT_READY) { this.boost = BOOST_TIME * this.charge; this.events.push({ type: 'boost' }); }
       this.charge = 0;
     }
   }
@@ -143,12 +269,12 @@ export class Player {
     if (over > 1.2) this.x = centerX(this.s) + side * (edge + 1.2);
   }
 
-  pushOut(o) {
-    const dx = this.x - o.x, ds = this.s - o.s, r = o.r + 0.4, d = Math.hypot(dx, ds);
+  // 부딪힘. 넘어져 있거나 막 일어났을 때는 옆으로 비켜 지나간다
+  touch(o) {
+    const dx = this.x - o.x, ds = this.s - o.s, r = o.r + 0.3, d = Math.hypot(dx, ds);
     if (d >= r) return;
     if (this.y - o.top > 0) return; // 위로 넘어간다
-    const side = Math.sign(dx || 1);
-    this.x += side * Math.min(0.12, r - d);
-    this.speed *= 0.985;
+    if (this.state === 'ride' && this.safe <= 0) this.crash('hit');
+    this.x += Math.sign(dx || 1) * Math.min(0.1, r - d);
   }
 }

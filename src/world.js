@@ -1,13 +1,15 @@
 // 끝없는 트랙: 40m짜리 눈밭 조각을 앞에 깔고, 지나간 조각은 앞으로 옮겨 다시 쓴다.
 import * as THREE from 'three';
-import { baseY, centerX, groundY, halfWidth, rampZone, tourX } from './track.js';
+import { baseY, centerX, groundY, halfWidth } from './track.js';
 import { decorate, PropField } from './props.js';
+import { makeLane, obstaclesIn } from './course.js';
 import { noise2, rng } from './random.js';
 
 export const CHUNK = 40;
-const AHEAD = 10, BEHIND = 1;       // 앞뒤로 유지할 조각 수
+const AHEAD = 10, BEHIND = 3;       // 앞뒤로 유지할 조각 수
 const LOD_AT = 2;                   // 이만큼 앞의 조각부터 저폴리 나무
 const ROWS = 32;
+const TREE_R = { small: 0.75, tall: 0.55, old: 0.6 };
 const KINDS = ['tall', 'small', 'old'];
 const CAPACITY = { tall: 130, small: 70, old: 24 };
 
@@ -55,11 +57,10 @@ function snowMaterial() {
 
 // 소품이 막는 자리를 원으로 나타낸다 (통나무는 원 여러 개)
 function propSolids(p) {
+  if (!p.solid) return [];
   const one = (r, h, dx = 0, ds = 0) => ({ x: p.x + dx, s: p.s + ds, r: r * p.scale, top: p.y + h * p.scale, kind: p.kind });
   if (p.kind === 'rock_a') return [one(0.95, 1.2)];
   if (p.kind === 'rock_b') return [one(0.95, 1.6)];
-  if (p.kind.startsWith('snowball')) return [one(0.55, 1.1)];
-  if (p.kind !== 'log') return [];
   const c = Math.cos(p.turn) * p.scale, n = Math.sin(p.turn) * p.scale;
   return [-1.4, -0.7, 0, 0.7, 1.4].map((t) => one(0.42, 0.75, c * t, n * t));
 }
@@ -88,19 +89,34 @@ class Chunk {
     this.ground.receiveShadow = true;
     this.group.add(this.ground);
     this.trees = {};
+    this.shade = {};
     for (const k of KINDS) {
       const m = new THREE.InstancedMesh(world.models[k].high, world.treeMat, CAPACITY[k]);
       m.setColorAt(0, new THREE.Color(1, 1, 1));
-      m.castShadow = m.receiveShadow = true;
+      m.receiveShadow = true;
       this.trees[k] = m;
-      this.group.add(m);
+      // 그림자는 저폴리 나무로만 드리운다. 화면에는 거의 같아 보이고 그릴 양은 크게 준다
+      const shade = new THREE.InstancedMesh(world.models[k].low, world.shadeMat, CAPACITY[k]);
+      shade.instanceMatrix = m.instanceMatrix;
+      shade.castShadow = true;
+      this.shade[k] = shade;
+      this.group.add(m, shade);
     }
   }
 
+  // 한 프레임에 몰리지 않게 두 번에 나눠 만든다: 눈밭 먼저, 다음 프레임에 나무와 소품
   build(index) {
     this.index = index;
+    this.ready = false;
+    this.props = this.solids = [];
+    for (const k of KINDS) { this.trees[k].count = 0; this.trees[k].visible = false; this.shade[k].visible = false; }
     this.buildGround();
-    this.props = decorate(index, CHUNK);
+  }
+
+  fill() {
+    this.ready = true;
+    this.obstacles = obstaclesIn(this.index, CHUNK, this.world.course);
+    this.props = decorate(this.index, CHUNK, this.obstacles);
     this.plantTrees();
     this.world.props.dirty = true;
   }
@@ -155,15 +171,8 @@ class Chunk {
         }
       }
     }
-    // 트랙 안: 드문드문. 카메라 길에서는 떨어뜨린다
-    if (s0 < 40) return;
-    for (let i = 0; i < 2; i++) {
-      const s = s0 + (i + 0.15 + 0.7 * R()) * CHUNK / 2;
-      const x = centerX(s) + (R() * 2 - 1) * (halfWidth(s) - 2);
-      const roll = R();
-      if (R() < 0.3 || Math.abs(x - tourX(s)) < 5) continue;
-      this.plant(roll < 0.6 ? 'small' : roll < 0.85 ? 'tall' : 'old', x, s, 0.75 + 0.3 * R(), R, this.blocked(x, s) || rampZone(x, s) > 0);
-    }
+    // 트랙 안의 나무
+    for (const o of this.obstacles) if (TREE_R[o.kind]) this.plant(o.kind, o.x, o.s, o.scale, R, false, true);
   }
 
   // 소품이 놓인 자리에는 나무를 심지 않는다
@@ -172,7 +181,7 @@ class Chunk {
       || (p.kind === 'cabin' && Math.hypot((p.x + centerX(p.s)) / 2 - x, p.s - 9 - s) < 9)); // 오두막은 내려오며 보이게 앞을 틔운다
   }
 
-  plant(kind, x, s, size, R, skip) {
+  plant(kind, x, s, size, R, skip, solid) {
     const mesh = this.trees[kind], i = mesh.count;
     if (skip || i >= CAPACITY[kind]) { R(); R(); return; } // 난수 순서를 지켜 다른 나무 자리가 바뀌지 않게
     const { m, p, q, v, c, up } = this.world.tmp;
@@ -182,9 +191,7 @@ class Chunk {
     mesh.setMatrixAt(i, m.compose(p, q, v));
     const t = 0.88 + 0.12 * R();
     mesh.setColorAt(i, c.setRGB(t, t, t + (1 - t) * 0.4));
-    if (Math.abs(x - centerX(s)) < halfWidth(s) + 1.5) {
-      this.solids.push({ x, s, r: (kind === 'small' ? 0.7 : 0.5) * size, top: groundY(x, s) + 2.2 * size, kind: 'tree' });
-    }
+    if (solid) this.solids.push({ x, s, r: TREE_R[kind] * size, top: groundY(x, s) + 2.2 * size, kind: 'tree' });
     mesh.count = i + 1;
   }
 
@@ -193,9 +200,14 @@ class Chunk {
       const m = this.trees[k];
       m.geometry = this.world.models[k][lod ? 'low' : 'high'];
       m.visible = m.count > 0;
+      m.castShadow = lod;
+      const shade = this.shade[k];
+      shade.count = m.count;
+      shade.visible = m.visible && !lod;
       if (!m.visible) continue;
       m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere();
+      shade.boundingSphere = m.boundingSphere;
     }
     this.lod = lod;
   }
@@ -208,6 +220,8 @@ export class World {
     this.models = models;
     this.snowMat = snowMaterial();
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.shadeMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // 화면에는 안 보이고 그림자만
+    this.setCourse(0);
     this.tmp = {
       m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(),
       v: new THREE.Vector3(), c: new THREE.Color(), up: new THREE.Vector3(0, 1, 0),
@@ -222,6 +236,12 @@ export class World {
       this.chunks.push(c);
       scene.add(c.group);
     }
+  }
+
+  // 판마다 장애물을 새로 섞는다. lane을 주면 그 길을 비운다
+  setCourse(seed, lane = makeLane(seed)) {
+    this.course = { seed, lane };
+    for (const c of this.chunks ?? []) c.index = null;
   }
 
   // s 근처의 막는 것들
@@ -243,20 +263,28 @@ export class World {
     const first = cur - BEHIND, last = cur + AHEAD;
     const have = new Set(this.chunks.map((c) => c.index));
     const free = this.chunks.filter((c) => c.index === null || c.index < first || c.index > last);
+    for (const c of this.chunks) {
+      if (budget <= 0) break;
+      if (c.index === null || c.ready || free.includes(c)) continue;
+      c.fill();
+      c.finish(c.index - cur >= LOD_AT);
+      budget--;
+    }
     for (let i = first; i <= last && budget > 0 && free.length; i++) {
       if (have.has(i)) continue;
       const c = free.pop();
       c.build(i);
-      c.finish(i - cur >= LOD_AT);
+      if (budget === Infinity) { c.fill(); c.finish(i - cur >= LOD_AT); }
       budget--;
     }
     const o = Math.floor(s / 400) * 400;
     if (o !== this.origin) { this.origin = o; this.originY = baseY(o); this.props.dirty = true; }
     for (const c of this.chunks) {
+      c.group.visible = c.index !== null;
       if (c.index === null) continue;
       c.group.position.set(0, -this.originY, -(c.index * CHUNK - this.origin));
       const lod = c.index - cur >= LOD_AT;
-      if (lod !== c.lod) c.finish(lod);
+      if (c.ready && lod !== c.lod) c.finish(lod);
     }
     this.props.refresh(this);
   }

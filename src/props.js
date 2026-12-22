@@ -1,7 +1,7 @@
 // 배경 소품: 트랙 조각마다 어디에 무엇을 놓을지 정하고(decorate), 종류별로 한 번에 그린다(PropField).
 import * as THREE from 'three';
 import { loadProp } from './models.js';
-import { cabinAt, centerX, groundY, halfWidth, rampAt, rampZone, tourX } from './track.js';
+import { cabinAt, centerX, groundY, halfWidth, rampAt, rampZone } from './track.js';
 import { hash2, rng } from './random.js';
 
 const files = import.meta.glob(['../assets/models/*.glb', '!../assets/models/tree_*.glb', '!../assets/models/character.glb'], { query: '?url', import: 'default', eager: true });
@@ -16,7 +16,8 @@ const heading = (s) => Math.atan(centerX(s + 0.5) - centerX(s - 0.5));
 // 조각 하나(index번째, 길이 size)에 놓을 소품 목록.
 //   x, s: 위치, turn: 돌린 각도, scale: 크기, clear: 이 반경 안에는 나무를 심지 않는다
 //   follow: 바닥 경사를 따라 눕힌다 (세로는 그대로 세운 채)
-export function decorate(index, size) {
+//   obstacles: course.js가 정한 트랙 안의 장애물. 바위와 통나무는 여기서, 나무는 world.js에서 심는다
+export function decorate(index, size, obstacles) {
   const out = [], R = rng(index + 5000);
   const s0 = index * size;
   const put = (kind, x, s, turn, clear, more) => out.push({ kind, x, s, turn, clear, scale: 1, sink: 0.06, follow: false, ...more });
@@ -45,7 +46,12 @@ export function decorate(index, size) {
     const c = cabinAt(k);
     if (c && inside(c.s)) put('cabin', c.x, c.s, -c.side * 0.85, 8.5, { sink: 0.15 });
   }
-  // 바위와 통나무: 대부분 가장자리, 가끔 트랙 안. 눈덩이는 가장자리에만
+  // 트랙 안의 장애물
+  for (const o of obstacles) {
+    if (o.kind === 'log') put('log', o.x, o.s, -heading(o.s) + (hash2(index, Math.floor(o.s * 10)) - 0.5) * 0.7, 2.4, { scale: o.scale, sink: 0.12, follow: true, solid: true });
+    else if (o.kind.startsWith('rock')) put(o.kind, o.x, o.s, hash2(index, Math.floor(o.s * 10)) * 6.28, 2.4, { scale: o.scale, sink: 0.12, solid: true });
+  }
+  // 트랙 바깥 장식: 바위와 눈덩이
   const free = (x, s) => rampZone(x, s) === 0 && !out.some((p) => Math.hypot(p.x - x, p.s - s) < 2.6);
   const scatter = (kind, s, u, more) => {
     const x = centerX(s) + u;
@@ -54,19 +60,16 @@ export function decorate(index, size) {
   if (index > 0) {
     for (let i = 0; i < 3; i++) {
       const s = s0 + (i + R()) * size / 3, side = R() < 0.5 ? -1 : 1, roll = R(), depth = R();
-      const u = side * (halfWidth(s) + 0.4 + depth * 3.2);
+      const u = side * (halfWidth(s) + 1.7 + depth * 2.6);
       if (roll < 0.62) scatter(roll < 0.36 ? 'rock_a' : 'rock_b', s, u);
-      else if (roll < 0.80) scatter('snowball_' + 'abc'[Math.floor(R() * 3)], s, side * (halfWidth(s) - 0.9 + depth), { scale: 0.55 + 0.4 * R() });
-    }
-    const s = s0 + (0.2 + 0.6 * R()) * size, u = (R() * 2 - 1) * (halfWidth(s) - 3), roll = R();
-    if (Math.abs(centerX(s) + u - tourX(s)) > 4.5) {
-      if (roll < 0.30) scatter('log', s, u, { turn: -heading(s) + (R() - 0.5) * 0.9, scale: 0.9 + 0.25 * R(), follow: true });
-      else if (roll < 0.65) scatter(roll < 0.48 ? 'rock_a' : 'rock_b', s, u);
+      else if (roll < 0.80) scatter('snowball_' + 'abc'[Math.floor(R() * 3)], s, side * (halfWidth(s) + 1.0 + depth), { scale: 0.55 + 0.4 * R() });
     }
   }
   for (const p of out) p.y = groundY(p.x, p.s) - p.sink;
   return out;
 }
+
+const CAPACITY = { fence: 130, flag_red: 40, flag_blue: 40, rock_a: 90, rock_b: 80, log: 70 };
 
 export class PropField {
   constructor(scene, models, material) {
@@ -75,7 +78,7 @@ export class PropField {
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     for (const [name, { body, glow: light }] of Object.entries(models)) {
       const meshes = [[body, material], [light, glow]].filter(([g]) => g).map(([g, m]) => {
-        const mesh = new THREE.InstancedMesh(g, m, name === 'fence' ? 120 : name.startsWith('flag') ? 40 : 30);
+        const mesh = new THREE.InstancedMesh(g, m, CAPACITY[name] ?? 24);
         mesh.castShadow = mesh.receiveShadow = m === material;
         mesh.frustumCulled = false; // 트랙 전체에 흩어져 있어 늘 화면에 걸린다
         scene.add(mesh);

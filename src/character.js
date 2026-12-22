@@ -62,14 +62,22 @@ export async function loadCharacter() {
     get name() { return current?.clip.name; },
     get time() { return current?.action.time ?? 0; },
     // 한 번짜리 동작이 끝까지 갔는지
-    get done() { return !!current && !current.info.loop && !current.info.hold && current.action.time >= current.clip.duration - 1e-3; },
+    get done() {
+      if (!current || current.info.loop || current.info.hold) return false;
+      return current.action.timeScale < 0 ? current.action.time <= 1e-3 : current.action.time >= current.clip.duration - 1e-3;
+    },
     duration: (name) => tracks[name].clip.duration,
 
-    play(name, seconds = ACTIONS[name].fade) {
+    // time: 이 시간(초)에 맞춰 빠르기를 바꾼다. reverse: 거꾸로 (스핀을 반대쪽으로)
+    play(name, seconds = ACTIONS[name].fade, { time, reverse } = {}) {
       const next = tracks[name];
       if (next === current && (next.info.loop || next.info.hold)) return;
       // 아직 섞여 있는 반복 동작으로 되돌아올 때는 이어서 재생해야 튀지 않는다
-      if (!(next.weight > 0 && (next.info.loop || next.info.hold))) next.action.reset().play();
+      if (!(next.weight > 0 && (next.info.loop || next.info.hold))) {
+        next.action.reset().play();
+        next.action.timeScale = (time ? next.clip.duration / time : 1) * (reverse ? -1 : 1);
+        if (reverse) next.action.time = next.clip.duration;
+      }
       if (!current) next.weight = 1;
       current = next;
       fade = seconds;

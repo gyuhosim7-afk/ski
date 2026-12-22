@@ -4,49 +4,145 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>해 질 녘 스키</title>
-<meta name="claude:search" content="브라우저 3D 스키 게임. 방향키나 화면 버튼으로 주인공을 조종해 해 질 무렵의 끝없는 눈 트랙을 내려간다. 좌우 회전, 웅크려 가속, 드리프트와 부스터, 속도 표시. 로우폴리 카툰 침엽수 숲, 오두막, 점프대, 코스 깃발, 설산. 3D ski game, three.js.">
+<meta name="claude:search" content="브라우저 3D 스키 게임. 뒤쫓아 오는 눈사태를 피해 해 질 무렵의 끝없는 눈 트랙을 내려가며 거리 기록을 겨룬다. 방향키나 화면 버튼으로 나무와 바위를 피하고, 드리프트, 점프, 스핀과 공중제비, 부스터를 쓴다. 로우폴리 카툰 침엽수 숲, 오두막, 점프대, 설산. 최고 기록 저장. 3D ski game, three.js.">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#cf9fc0}
 canvas{display:block;width:100%;height:100%;touch-action:none}
-#cover{position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:600 18px/1.5 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;text-align:center;padding:24px;background:linear-gradient(#27387f,#8a78bd 45%,#f2a7a8 72%,#ffbd8a);transition:opacity 1s}
-#cover.done,#hint.done{opacity:0;pointer-events:none}
-body{font:600 18px/1.4 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.hud{display:none;position:fixed;z-index:1}
-.playing .hud{display:block}
-#meter{left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 24px 10px;border-radius:24px;background:#24377f;text-align:center;font-variant-numeric:tabular-nums}
+body{font:600 17px/1.45 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#fff;word-break:keep-all;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;--l:calc(18px + env(safe-area-inset-left));--r:calc(18px + env(safe-area-inset-right));--t:calc(16px + env(safe-area-inset-top));--b:calc(20px + env(safe-area-inset-bottom))}
+#cover{position:fixed;inset:0;z-index:5;display:grid;place-items:center;text-align:center;padding:24px;background:linear-gradient(#27387f,#8a78bd 45%,#f2a7a8 72%,#ffbd8a);transition:opacity .8s}
+#cover.done{opacity:0;pointer-events:none}
+button{border:0;font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.hud,.screen{display:none;position:fixed;z-index:1}
+[data-phase=ride] .hud{display:block}
+.chip{border-radius:20px;background:#24377f;font-variant-numeric:tabular-nums}
+
+#score{left:var(--l);top:var(--t);padding:8px 18px 9px}
+#distance{display:block;font-size:30px;line-height:1.15;font-weight:800}
+#best{font-size:14px;color:#c4cffb}
+#chaser{right:var(--r);top:var(--t);padding:8px 18px 9px;text-align:right;touch-action:none}
+#chaser span{display:block;font-size:14px;color:#c4cffb}
+#gap{font-size:30px;line-height:1.15;font-weight:800}
+#chaser.near{background:#c92f4b}
+#chaser.near span{color:#ffe0e4}
+#meter{left:50%;bottom:var(--b);transform:translateX(-50%);width:190px;box-sizing:border-box;padding:8px 20px 14px;text-align:center}
 #speed{display:inline-block;min-width:2.1ch;font-size:44px;line-height:1;font-weight:800}
-#meter small{margin-left:6px;font-size:17px}
-#bar{height:8px;margin-top:8px;border-radius:4px;background:#51639f;overflow:hidden}
-#gauge{height:100%;border-radius:4px;background:#b9c6ff;transform:scaleX(0);transform-origin:left}
-#gauge.ready{background:#ffcf33}
-#hint{word-break:keep-all;left:50%;top:18%;width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;transform:translateX(-50%);padding:16px 26px;border-radius:26px;background:#24377f;text-align:center;transition:opacity .4s}
-#hint b{display:block;font-size:22px;color:#ffcf33}
-.pad{bottom:calc(20px + env(safe-area-inset-bottom));gap:12px}
-#steer{left:calc(16px + env(safe-area-inset-left))}
-#action{right:calc(16px + env(safe-area-inset-right))}
-.pad button{width:84px;height:84px;border:0;border-radius:50%;background:#24377fd9;color:#fff;font:inherit;font-size:16px;touch-action:none}
+#meter small{margin-left:6px;font-size:16px}
+.bar{height:11px;margin-top:8px;border-radius:6px;background:#4a5c9c;overflow:hidden}
+.bar div{height:100%;transform:scaleX(0);transform-origin:left;background:#ffcf33}
+.bar .burn{background:#ff7a3d}
+.bar.thin{height:5px;margin-top:5px}
+.bar.thin div{background:#9fb0f5}
+.bar.thin .ready{background:#7ff0d0}
+#toast{left:50%;top:21%;transform:translate(-50%,8px);padding:9px 24px;border-radius:20px;background:#ffcf33;color:#24377f;font-size:23px;font-weight:800;white-space:nowrap;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.bad{background:#c92f4b;color:#fff}
+#mute{position:fixed;z-index:3;left:var(--l);bottom:var(--b);display:none;padding:9px 16px;border-radius:16px;background:#24377f;font-size:15px}
+[data-phase=title] #mute,[data-phase=over] #mute{display:block}
+
+.screen{inset:0;z-index:2;box-sizing:border-box;padding:var(--t) var(--r) var(--b) var(--l);pointer-events:none}
+.screen>*{pointer-events:auto}
+[data-phase=title] #title,[data-phase=over] #over{display:flex}
+#title::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#24377fe0,#24377fb0 26%,#24377f00 56%);pointer-events:none}
+#title{flex-direction:column;justify-content:center;align-items:flex-start;gap:20px;padding-left:max(var(--l),7vw)}
+h1{margin:0;font-size:clamp(44px,7.2vw,84px);line-height:1.04;font-weight:900;letter-spacing:-.03em;text-shadow:0 3px 0 #24377f}
+#title p{margin:0;font-size:19px;text-shadow:0 1px 6px #24377f}
+.go{padding:14px 40px 15px;border-radius:24px;background:#ffcf33;color:#24377f;font-size:25px;font-weight:800;box-shadow:0 5px 0 #d99a17}
+.go:active{transform:translateY(4px);box-shadow:0 1px 0 #d99a17}
+#keys{display:grid;grid-template-columns:auto auto;gap:7px 16px;margin:0;padding:15px 20px;border-radius:20px;background:#24377f;font-size:15px}
+#keys dt{color:#ffcf33}
+#keys dd{margin:0}
+#over{flex-direction:column;align-items:center;justify-content:flex-end;gap:14px;padding-bottom:max(var(--b),7vh);text-align:center;animation:rise .5s .9s both}
+#card{padding:18px 44px 20px;border-radius:28px;background:#24377f}
+#card h2{margin:0;font-size:20px}
+#result{font-size:62px;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums}
+#record.new{color:#ffcf33;font-size:21px}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+
+.pad{bottom:var(--b);gap:10px}
+#steer{left:var(--l)}
+#action{right:var(--r);grid-template-columns:1fr 1fr}
+.pad button{width:80px;height:80px;border-radius:50%;background:#24377fd9;font-size:15px;touch-action:none}
 .pad button.on{background:#ffcf33;color:#24377f}
 .pad svg{width:36px;height:36px;display:block;margin:auto;fill:currentColor}
-.touch,#hint .touch{display:none}
-.playing .pad{display:none}
-@media (any-pointer:coarse){.playing .pad{display:flex}.touch{display:inline}#hint b.touch{display:block}#hint span.touch{display:inline}#hint .keys{display:none}}
-@media (any-pointer:coarse) and (max-width:480px){.pad{gap:8px}.pad button{width:72px;height:72px;font-size:15px}#meter{bottom:calc(108px + env(safe-area-inset-bottom))}}
-@media (max-height:500px){#meter{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:auto;top:14px;transform:none;padding:6px 18px 8px}#speed{font-size:32px}#hint{top:8%;padding:10px 22px}}
+.touch,[data-phase=ride] .pad{display:none}
+@media (any-pointer:coarse){
+[data-phase=ride] #steer{display:flex}[data-phase=ride] #action{display:grid}
+#keys .touch{display:block}#keys .keys,.key{display:none}
+#meter{bottom:auto;top:var(--t)}
+}
+@media (hover:hover) and (pointer:fine){#keys .touch{display:none!important}#keys .keys{display:block!important}.key{display:inline!important}}
+@media (any-pointer:coarse) and (max-width:620px){
+#meter{top:calc(var(--t) + 82px);width:170px;padding:6px 18px 11px}#speed{font-size:34px}#toast{top:27%}
+.pad button{width:72px;height:72px}
+}
+@media (max-width:620px){
+#title::before{background:linear-gradient(#24377fc0,#24377f00 30%)}
+#title{justify-content:flex-end;align-items:center;padding:calc(var(--t) + 84px) var(--r) calc(var(--b) + 58px) var(--l);gap:14px;text-align:center}
+h1{position:absolute;top:calc(var(--t) + 18px);left:0;right:0}
+#title p{position:absolute;top:calc(var(--t) + 72px);left:0;right:0;font-size:16px}
+#keys{font-size:14px;gap:4px 14px;text-align:left}
+#over{padding-bottom:calc(var(--b) + 70px)}
+#toast{font-size:19px}
+}
+@media (max-height:500px){
+#title{gap:10px}h1{font-size:40px}#title p{font-size:15px}.go{padding:8px 30px 9px;font-size:20px}
+#keys{font-size:13px;gap:2px 14px;padding:9px 16px;line-height:1.35}#mute{left:auto;right:var(--r)}
+#meter{padding:5px 18px 10px;width:160px}#speed{font-size:30px}.bar{margin-top:5px}
+.pad button{width:68px;height:68px;font-size:14px}
+#card{padding:10px 34px 12px}#result{font-size:44px}#over{gap:12px;padding-bottom:var(--b)}
+}
+/* 아주 낮은 창: 조작 설명을 접고 제목과 출발 버튼만 */
+@media (max-height:500px) and (max-width:620px),(max-height:310px){
+#title{justify-content:center;align-items:flex-start;text-align:left;padding:var(--t) var(--r) var(--b) var(--l)}
+#title::before{background:linear-gradient(90deg,#24377fe0,#24377f00 75%)}
+#title h1,#title p{position:static}
+#keys{display:none}
+}
+@media (prefers-reduced-motion:reduce){#over{animation:none}#toast{transition:none}}
 </style>
 </head>
 <body>
 <div id="cover" role="status">눈길을 다지는 중…</div>
-<div class="hud" id="hint">
-<b class="keys">방향키를 누르면 출발</b><b class="touch">화면을 누르면 출발</b>
-<span class="keys">← → 방향, ↓ 가속, Z 누르고 ← → 드리프트</span><span class="touch">화살표 + 드리프트로 미끄러지기</span>
-</div>
-<div class="hud" id="meter"><span id="speed">0</span><small>km/h</small><div id="bar"><div id="gauge"></div></div></div>
+
+<div class="hud chip" id="score"><span id="distance">0m</span><span id="best"></span></div>
+<button type="button" class="hud chip" id="chaser" data-key="back" aria-label="뒤 보기"><span>눈사태</span><b id="gap">0m</b></button>
+<div class="hud chip" id="meter"><span id="speed">0</span><small>km/h</small>
+<div class="bar"><div id="fuel"></div></div><div class="bar thin"><div id="charge"></div></div></div>
+<div class="hud" id="toast" role="status"></div>
 <div class="hud pad" id="steer">
 <button type="button" data-key="left" aria-label="왼쪽으로"><svg viewBox="0 0 24 24"><path d="M16 4v16L5 12z"/></svg></button>
 <button type="button" data-key="right" aria-label="오른쪽으로"><svg viewBox="0 0 24 24"><path d="M8 4v16l11-8z"/></svg></button>
 </div>
-<div class="hud pad" id="action"><button type="button" data-key="drift">드리프트</button>
-<button type="button" data-key="tuck">웅크리기</button></div>
+<div class="hud pad" id="action">
+<button type="button" data-key="boost">부스터</button><button type="button" data-key="jump up">점프</button>
+<button type="button" data-key="drift">드리프트</button><button type="button" data-key="tuck">웅크리기</button>
+</div>
+
+<main class="screen" id="title">
+<h1>해 질 녘 스키</h1>
+<p>눈사태가 쫓아와요. 잡히기 전까지 내려가세요.</p>
+<button type="button" class="go" id="start">출발</button>
+<dl id="keys">
+<dt class="keys">← →</dt><dd class="keys">방향</dd>
+<dt class="keys">↓</dt><dd class="keys">웅크려 가속</dd>
+<dt class="keys">Z + ← →</dt><dd class="keys">드리프트, 놓으면 튀어 나가요</dd>
+<dt class="keys">스페이스</dt><dd class="keys">점프</dd>
+<dt class="keys">공중에서 ← → ↑</dt><dd class="keys">스핀, 공중제비로 부스터 충전</dd>
+<dt class="keys">Shift</dt><dd class="keys">부스터</dd>
+<dt class="keys">C / R / M</dt><dd class="keys">뒤 보기 / 다시 시작 / 소리</dd>
+<dt class="touch">공중에서 화살표</dt><dd class="touch">스핀</dd>
+<dt class="touch">공중에서 점프</dt><dd class="touch">공중제비</dd>
+<dt class="touch">화살표 + 드리프트</dt><dd class="touch">미끄러지며 돌기</dd>
+<dt class="touch">눈사태 거리</dt><dd class="touch">누르는 동안 뒤 보기</dd>
+</dl>
+</main>
+
+<section class="screen" id="over">
+<div id="card"><h2>눈사태에 묻혔어요</h2><div id="result">0m</div><div id="record"></div></div>
+<button type="button" class="go" id="again">다시 하기<span class="key"> (R)</span></button>
+</section>
+<button type="button" id="mute">소리 끄기</button>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

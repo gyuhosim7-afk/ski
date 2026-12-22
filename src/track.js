@@ -84,6 +84,13 @@ export function rampZone(x, s) {
   const [a, c] = rampLocal(r, x, s);
   return smooth((a + 24) / 8) * smooth((40 - a) / 10) * smooth((8 - Math.abs(c)) / 3.5);
 }
+// 점프대 위인지
+export function onRamp(x, s) {
+  const r = rampNear(s);
+  if (!r) return false;
+  const [a, c] = rampLocal(r, x, s);
+  return a > -RAMP.len / 2 && a < RAMP.len / 2 + 1.5 && Math.abs(c) < RAMP.half + 0.6;
+}
 // 스키가 실제로 닿는 면: 눈밭 + 점프대
 export function surfaceY(x, s) {
   const y = groundY(x, s), r = rampNear(s);

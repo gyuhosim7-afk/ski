@@ -9,6 +9,7 @@ export class Spray {
     this.world = world;
     this.bits = [];
     this.debt = 0;
+    this.pow = 0;
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f86c8', emissiveIntensity: 0.35 }), MAX);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
@@ -17,28 +18,33 @@ export class Spray {
     this.v = new THREE.Vector3();
   }
 
+  // 넘어지거나 착지할 때 한꺼번에 튄다
+  burst(p, count) { this.debt += count; this.pow = Math.min(1, count / 50); }
+
   update(dt, p) {
     const { bits, m, v } = this;
     // 옆으로 미끄러질수록, 부스터 중일수록 많이 튄다
     const slide = Math.abs(p.slip) * Math.min(1, p.speed / 14);
-    const rate = p.airborne ? 0 : slide * 230 + (p.boost > 0 ? 70 : 0);
-    this.debt = Math.min(this.debt + rate * dt, 20);
+    const carve = Math.min(1, Math.abs(p.turnRate) / 1.9) * Math.min(1, p.speed / 20); // 그냥 돌 때도 조금
+    const rate = p.airborne || !p.moving ? 0 : slide * 230 + carve * 60 + (p.boosting ? 70 : 0);
+    this.debt = Math.min(this.debt + rate * dt, 90);
     const body = p.heading + p.slip, fs = Math.sin(body), fc = Math.cos(body);
-    const go = p.speed * 0.45, out = -Math.sign(p.slip); // 회전 바깥쪽으로 뿌린다
+    const go = p.speed * 0.45, out = -Math.sign(Math.abs(p.slip) > 0.08 ? p.slip : p.turnRate); // 회전 바깥쪽으로 뿌린다
     while (this.debt >= 1) {
       this.debt -= 1;
       if (bits.length >= MAX) bits.shift();
       const along = Math.random() * 1.5 - 0.7, side = out * (0.15 + Math.random() * 0.2) + (slide > 0.1 ? 0 : (Math.random() - 0.5) * 0.4);
       const x = p.x + fs * along + fc * side, s = p.s + fc * along - fs * side;
-      const kick = slide * (2 + Math.random() * 5), life = 0.35 + Math.random() * 0.4;
+      const kick = Math.max(slide, carve * 0.35, this.pow) * (2 + Math.random() * 5) * (this.pow ? Math.sign(Math.random() - 0.5) * out || 1 : 1), life = 0.35 + Math.random() * 0.4;
       bits.push({
         x, s, y: surfaceY(x, s) + 0.05,
         vx: Math.sin(p.heading) * go + fc * out * kick + (Math.random() - 0.5) * 1.5,
         vs: Math.cos(p.heading) * go - fs * out * kick + (Math.random() - 0.5) * 1.5,
-        vy: 1.2 + Math.random() * (1.5 + slide * 4) - p.slope * go,
+        vy: 1.2 + Math.random() * (1.5 + Math.max(slide, this.pow) * 4) - p.slope * go,
         size: 0.035 + Math.random() * 0.085, life, age: 0,
       });
     }
+    this.pow = 0;
     let n = 0;
     for (const b of bits) {
       b.age += dt;

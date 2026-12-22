@@ -8,10 +8,8 @@ import { loadProps } from './props.js';
 import { World } from './world.js';
 import * as track from './track.js';
 import { loadCharacter } from './character.js';
-import { createInput } from './input.js';
-import { Player } from './player.js';
-import { ChaseCamera, Rider } from './rider.js';
-import { Spray } from './spray.js';
+import { createGame } from './game.js';
+import { Quality } from './quality.js';
 import { baseY, centerX, groundY, tourX } from './track.js';
 import tallUrl from '../assets/models/tree_tall.glb?url';
 import smallUrl from '../assets/models/tree_small.glb?url';
@@ -21,7 +19,7 @@ import smallLod from '../assets/models/lod/tree_small.glb?url';
 import oldLod from '../assets/models/lod/tree_old.glb?url';
 
 const cover = document.getElementById('cover');
-const params = new URLSearchParams(location.search); // ?tour는 구경용 카메라. 확인용: ?s=500&freeze
+const params = new URLSearchParams(location.search); // ?tour는 구경용 카메라. 확인용: ?s=500&freeze&seed=7
 
 function setupRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -36,9 +34,9 @@ function setupLights(scene) {
   // 하늘빛이 연보라라서 해가 닿지 않는 눈은 저절로 연보라 그림자가 된다
   scene.add(new THREE.HemisphereLight('#a79ee6', '#b59ccf', 2.75));
   const sun = new THREE.DirectionalLight('#ffe4a6', 5.0);
-  const HALF = 80, SIZE = 2048;
+  const HALF = 80;
   sun.castShadow = true;
-  sun.shadow.mapSize.set(SIZE, SIZE);
+  sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -HALF, right: HALF, top: HALF, bottom: -HALF, near: 1, far: 320 });
   sun.shadow.normalBias = 0.12;
   sun.shadow.bias = -0.0005;
@@ -47,14 +45,22 @@ function setupLights(scene) {
   // 그림자 영역을 카메라 앞으로 옮기되, 그림자맵 한 칸 단위로만 움직여 가장자리가 떨리지 않게
   const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), LIGHT_DIR).normalize();
   const up = new THREE.Vector3().crossVectors(LIGHT_DIR, right);
-  const texel = (2 * HALF) / SIZE, c = new THREE.Vector3();
-  return (focus) => {
+  const c = new THREE.Vector3();
+  const moveSun = (focus) => {
+    const texel = (2 * HALF) / sun.shadow.mapSize.x;
     const snap = (axis) => Math.round(focus.dot(axis) / texel) * texel;
     c.set(0, 0, 0).addScaledVector(right, snap(right)).addScaledVector(up, snap(up))
       .addScaledVector(LIGHT_DIR, focus.dot(LIGHT_DIR));
     sun.target.position.copy(c);
     sun.position.copy(c).addScaledVector(LIGHT_DIR, 160);
   };
+  const setShadow = (size) => {
+    if (sun.shadow.mapSize.x === size) return;
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  };
+  return { moveSun, setShadow };
 }
 
 async function start() {
@@ -72,15 +78,16 @@ async function start() {
 
   const sky = createSky(), mountains = createMountains(), snow = createSnowfall();
   scene.add(sky, mountains, snow.points);
-  const moveSun = setupLights(scene);
+  const { moveSun, setShadow } = setupLights(scene);
   const world = new World(scene, { tall, small, old }, props);
 
+  let baseFov = 60;
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     // 세로 화면에서도 트랙 양옆이 보이도록 가로 시야각을 최소 52도로
     const minH = Math.tan(THREE.MathUtils.degToRad(26)) / camera.aspect;
-    camera.fov = Math.min(THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(Math.tan(Math.PI / 6), minH))), 88);
+    baseFov = camera.fov = Math.min(THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(Math.tan(Math.PI / 6), minH))), 88);
     camera.updateProjectionMatrix();
   };
   addEventListener('resize', resize);
@@ -98,41 +105,20 @@ async function start() {
   };
   const frame = params.has('tour') ? startTour() : startPlay(await heroLoading);
 
-  // ── 내려가기 ─────────────────────────────────
   function startPlay(hero) {
-    const player = new Player(s0), input = createInput();
-    const rider = new Rider(scene, hero, world), chase = new ChaseCamera(camera, world), spray = new Spray(scene, world);
-    addEventListener('resize', () => { chase.baseFov = camera.fov; });
-    const gauge = document.getElementById('gauge');
-    const speedText = document.getElementById('speed'), hint = document.getElementById('hint');
-    document.body.classList.add('playing');
-    const go = () => { player.moving = true; hint.classList.add('done'); };
-    input.onFirst = go;
-    addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); go(); } });
-    renderer.domElement.addEventListener('pointerdown', go);
-    Object.assign(state, { player, input, rider, chase, go });
-    let shown = -1, filled = -1;
-    world.update(player.s, Infinity);
+    const seed = params.has('seed') ? Number(params.get('seed')) : undefined;
+    const step = createGame({ scene, camera, world, hero, props, state, s0, seed });
+    addEventListener('resize', () => { state.chase.baseFov = baseFov; });
     return (dt) => {
-      player.update(dt, input, world.obstacles(player.s));
-      world.update(player.s);
-      rider.update(dt, player, input);
-      chase.update(dt, player);
-      spray.update(dt, player);
-      settle(chase.at.x, chase.at.y, chase.at.s);
-      const kmh = Math.round(player.speed * 3.6);
-      if (kmh !== shown) speedText.textContent = shown = kmh;
-      const fill = player.boost > 0 ? player.boost / 1.1 : player.charge;
-      if (fill !== filled) {
-        gauge.style.transform = `scaleX(${filled = fill})`;
-        gauge.classList.toggle('ready', player.boost > 0 || fill >= 0.3);
-      }
+      const at = step(dt);
+      settle(at.x, at.y, at.s);
     };
   }
 
   // ── 구경용 카메라 (?tour) ─────────────────────────
   function startTour() {
     state.s = s0;
+    world.setCourse(0, tourX);
     const smoothY = (s) => { // 눈 언덕은 부드럽게 넘고, 땅속으로는 들어가지 않게
       let y = 0;
       for (let k = -2; k <= 5; k++) y += groundY(tourX(s + k * 2), s + k * 2);
@@ -155,16 +141,19 @@ async function start() {
     };
   }
 
+  const quality = new Quality(renderer, setShadow, resize);
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
     const dt = state.frozen ? 0 : Math.min((now - last) / 1000, 0.05); // 탭을 떠났다 와도 순간이동하지 않게
+    const before = last;
     last = now;
+    if (!state.frozen) quality.tick(now - before);
     state.time += dt;
     frame(dt);
     renderer.render(scene, camera);
     cover.classList.add('done');
   });
-  window.ski = { state, frame, world, renderer, scene, camera, track };
+  window.ski = { state, frame, world, renderer, scene, camera, track, quality };
 }
 
 start().catch((err) => {
