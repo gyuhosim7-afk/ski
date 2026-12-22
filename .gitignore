@@ -3,3 +3,4 @@ dist/
 dist-single/
 __pycache__/
 *.blend1
+dist-viewer/

@@ -98,6 +98,19 @@ def join(objs, name):
     return obj
 
 
+def join_keep(objs, name):
+    """위치를 바꾸지 않고 하나로 합친다 (꼭짓점 그룹은 유지)"""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    obj = bpy.context.view_layer.objects.active
+    obj.name = obj.data.name = name
+    return obj
+
+
 def tri_count(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
@@ -112,3 +125,56 @@ def export_glb(objs, filename, **extra):
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
                               export_yup=True, export_apply=True, **extra)
     return path
+
+
+def curve_points(points, n):
+    """몇 개의 기준점을 지나는 매끈한 곡선을 n+1개의 점으로 나눈다 (Catmull-Rom)"""
+    p = [Vector(q) for q in points]
+    p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
+    out, spans = [], len(p) - 3
+    for i in range(n + 1):
+        t = i / n * spans
+        k = min(int(t), spans - 1)
+        t -= k
+        a, b, c, d = p[k:k + 4]
+        out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out
+
+
+def loop(rx, ry, z, n, power=2.0, cx=0.0, cy=0.0, spin=0.0):
+    """둥근 네모꼴 고리. power가 2면 타원, 클수록 네모에 가깝다"""
+    out = []
+    for i in range(n):
+        t = spin + i / n * math.tau
+        ct, st = math.cos(t), math.sin(t)
+        out.append(Vector((cx + math.copysign(abs(ct) ** (2 / power), ct) * rx,
+                           cy + math.copysign(abs(st) ** (2 / power), st) * ry, z)))
+    return out
+
+
+def ball(name, center, radius, mat, segs=10, rings=6, frame=None):
+    """타원 공. radius는 숫자 또는 (x, y, z)"""
+    rx, ry, rz = radius if isinstance(radius, (tuple, list)) else (radius,) * 3
+    layers = []
+    for i in range(1, rings):
+        a = -math.pi / 2 + i / rings * math.pi
+        layers.append([Vector((v.x, v.y, math.sin(a) * rz)) for v in loop(math.cos(a) * rx, math.cos(a) * ry, 0, segs)])
+    n = len(layers)
+    verts = [v for r in layers for v in r] + [Vector((0, 0, -rz)), Vector((0, 0, rz))]
+    faces = []
+    for r in range(n - 1):
+        for i in range(segs):
+            j = (i + 1) % segs
+            faces.append((r * segs + i, r * segs + j, (r + 1) * segs + j, (r + 1) * segs + i))
+    bot, top, b = n * segs, n * segs + 1, (n - 1) * segs
+    for i in range(segs):
+        j = (i + 1) % segs
+        faces += [(bot, j, i), (b + i, b + j, top)]
+    m = Matrix.Translation(center) @ (frame if frame is not None else Matrix())
+    return mesh_object(name, [m @ v for v in verts], faces, mat)
+
+
+def tag(obj, group):
+    """이 부품이 어느 뼈를 따라갈지 적어 둔다 (3단계 뼈대에서 사용)"""
+    obj.vertex_groups.new(name=group).add(range(len(obj.data.vertices)), 1.0, "REPLACE")
+    return obj

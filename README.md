@@ -23,6 +23,8 @@ npm run dev
 pip install bpy==5.3.1
 python blender/trees.py
 python blender/preview_trees.py
+python blender/character.py
+python blender/preview_character.py
 ```
 
 | 파일 | 내용 | 높이 | 삼각형 |
@@ -30,9 +32,14 @@ python blender/preview_trees.py
 | `assets/models/tree_tall.glb` | 크고 뾰족한 침엽수 | 8.2m | 1,397 |
 | `assets/models/tree_small.glb` | 작고 통통한 침엽수 | 2.6m | 899 |
 | `assets/models/tree_old.glb` | 기울어진 고목 | 5.5m | 1,055 |
+| `assets/models/character.glb` | 주인공 (Body, Goggles, Ski_L/R, Pole_L/R) | 1.7m | 7,812 |
 | `assets/models/lod/*.glb` | 멀리 보이는 나무용 저폴리 버전 | 같음 | 129~227 |
 
 ![나무](docs/trees.png)
+
+![주인공](docs/character.png)
+
+캐릭터를 돌려 보려면 `npm run dev` 후 `/viewer.html`을 연다.
 
 ## 코드 구조
 
@@ -42,12 +49,13 @@ python blender/preview_trees.py
 - `src/mountains.js`: 설산 3겹
 - `src/snowfall.js`: 내리는 눈
 - `src/models.js`: glb 불러오기
+- `src/viewer.js`: 캐릭터 돌려 보기 화면
 - `src/main.js`: 화면 구성과 구경용 카메라
 
 ## 진행 상황
 
 - [x] 1. 눈과 나무가 있는 트랙
-- [ ] 2. 캐릭터 모델링
+- [x] 2. 캐릭터 모델링
 - [ ] 3. 뼈대와 동작
 - [ ] 4. 배경 소품
 - [ ] 5. 내려가기

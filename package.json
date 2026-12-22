@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:single": "vite build --mode single",
+    "build:viewer": "vite build --mode viewer",
     "preview": "vite preview"
   },
   "dependencies": {
