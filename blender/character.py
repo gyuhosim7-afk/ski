@@ -294,7 +294,7 @@ def scarf():
     for i in range(n):
         for j in range(m):
             j2 = (j + 1) % m
-            faces.append((i * m + j, i * m + j2, (i + 1) * m + j2, (i + 1) * m + j))
+            faces.append((i * m + j, (i + 1) * m + j, (i + 1) * m + j2, i * m + j2))
     cut = 10 * m  # 끝부분은 진한 색 띠
     for name, fs, mat in (("tail", [f for f in faces if min(f) < cut], "Scarf"), ("tailend", [f for f in faces if min(f) >= cut], "ScarfEnd")):
         used = sorted({i for f in fs for i in f})
@@ -395,8 +395,8 @@ def ski(s):
     for i in range(n - 1):
         for j in range(m):
             j2 = (j + 1) % m
-            faces.append((i * m + j, i * m + j2, (i + 1) * m + j2, (i + 1) * m + j))
-    faces += [tuple(range(m))[::-1], tuple((n - 1) * m + j for j in range(m))]
+            faces.append((i * m + j, (i + 1) * m + j, (i + 1) * m + j2, i * m + j2))
+    faces += [tuple(range(m)), tuple((n - 1) * m + j for j in range(m))[::-1]]
     objs = [c.mesh_object("ski", verts, faces, M("Ski"), smooth=False)]
 
     # 흰 줄무늬: 앞코의 가로줄 3개와 뒤쪽 가로줄 2개, 가운데 세로줄

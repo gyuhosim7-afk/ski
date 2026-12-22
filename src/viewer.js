@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createSky } from './dusk.js';
 import { createMountains } from './mountains.js';
 import { loadGLTF } from './models.js';
+import { toonify } from './toon.js';
 import url from '../assets/models/character.glb?url';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -29,6 +30,13 @@ scene.add(floor);
 const { scene: hero } = await loadGLTF(url);
 hero.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 scene.add(hero);
+const setToon = toonify(hero);
+const style = document.getElementById('toon');
+style.addEventListener('click', () => {
+  const on = style.getAttribute('aria-pressed') !== 'true';
+  style.setAttribute('aria-pressed', String(on));
+  setToon(on);
+});
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enablePan = false;
@@ -38,7 +46,7 @@ controls.maxDistance = 9;
 controls.maxPolarAngle = 1.54;
 controls.target.set(0, 0.84, 0);
 
-const buttons = [...document.querySelectorAll('button')];
+const buttons = [...document.querySelectorAll('nav button')];
 let mode = 'spin', goal = null;
 const angle = () => Math.atan2(camera.position.x, camera.position.z);
 function place(a) {

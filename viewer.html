@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>스키 게임 주인공</title>
-<meta name="claude:search" content="브라우저 3D 스키 게임 주인공 모델을 돌려 보는 화면. 주황 패딩, 민트 비니, 노란 고글과 목도리, 빨간 스키를 신은 2.5등신 로우폴리 카툰 캐릭터. 드래그로 회전, 앞/옆/뒤 버튼. 3D character viewer, turntable, three.js.">
+<meta name="claude:search" content="브라우저 3D 스키 게임 주인공 모델을 돌려 보는 화면. 툰 명암과 굵은 외곽선을 켜고 끌 수 있다. 주황 패딩, 민트 비니, 노란 고글과 목도리, 빨간 스키를 신은 2.5등신 로우폴리 카툰 캐릭터. 드래그로 회전, 앞/옆/뒤 버튼. 3D character viewer, turntable, three.js.">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#cf9fc0;font:600 16px/1.4 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 canvas{display:block;width:100%;height:100%;touch-action:none}
+#toon{position:fixed;right:16px;top:16px;padding:0 20px;background:#24377f}
+#toon[aria-pressed=true]{background:#ffcf33}
 nav{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:30px;background:#24377f}
 button{font:inherit;min-width:64px;min-height:44px;border:0;border-radius:24px;background:none;color:#fff;cursor:pointer}
 button[aria-pressed=true]{background:#ffcf33;color:#24377f}
@@ -15,6 +17,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </style>
 </head>
 <body>
+<button id="toon" aria-pressed="true">툰 스타일</button>
 <nav aria-label="보는 방향">
 <button id="front" data-deg="0">앞</button><button id="side" data-deg="90">옆</button><button id="back" data-deg="180">뒤</button><button id="spin">회전</button>
 </nav>

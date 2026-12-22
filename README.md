@@ -39,6 +39,8 @@ python blender/preview_character.py
 
 ![주인공](docs/character.png)
 
+![주인공 툰](docs/character_toon.png)
+
 캐릭터를 돌려 보려면 `npm run dev` 후 `/viewer.html`을 연다.
 
 ## 코드 구조
@@ -49,6 +51,7 @@ python blender/preview_character.py
 - `src/mountains.js`: 설산 3겹
 - `src/snowfall.js`: 내리는 눈
 - `src/models.js`: glb 불러오기
+- `src/toon.js`: 캐릭터용 툰 명암(3단)과 외곽선. 배경에는 영향 없음
 - `src/viewer.js`: 캐릭터 돌려 보기 화면
 - `src/main.js`: 화면 구성과 구경용 카메라
 
