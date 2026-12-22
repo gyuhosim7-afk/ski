@@ -1,0 +1,212 @@
+// 끝없는 트랙: 40m짜리 눈밭 조각을 앞에 깔고, 지나간 조각은 앞으로 옮겨 다시 쓴다.
+import * as THREE from 'three';
+import { baseY, centerX, groundY, halfWidth, tourX } from './track.js';
+import { noise2, rng } from './random.js';
+
+export const CHUNK = 40;
+const AHEAD = 10, BEHIND = 1;       // 앞뒤로 유지할 조각 수
+const LOD_AT = 2;                   // 이만큼 앞의 조각부터 저폴리 나무
+const ROWS = 32;
+const KINDS = ['tall', 'small', 'old'];
+const CAPACITY = { tall: 130, small: 70, old: 24 };
+
+// 트랙 안은 촘촘하고 숲으로 갈수록 성긴 가로 격자
+const COLS = (() => {
+  const half = [0];
+  for (let u = 0, step = 1.2; u < 165;) {
+    if (u > 17) step *= 1.24;
+    half.push((u += step));
+  }
+  return [...half.slice(1).reverse().map((v) => -v), ...half];
+})();
+
+function snowMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ color: '#f7f5ff', vertexColors: true });
+  // 가까운 눈에만 살짝 반짝임
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        vec2 gp = vLocal.xz * 9.; vec2 gi = floor(gp);
+        float gh = fract(sin(dot(gi, vec2(127.1, 311.7))) * 43758.5453);
+        float glint = step(.985, gh) * smoothstep(.32, .05, length(fract(gp) - .5));
+        outgoingLight += glint * .35 * smoothstep(22., 5., length(vViewPosition));
+        #include <opaque_fragment>`);
+  };
+  return mat;
+}
+
+class Chunk {
+  constructor(world) {
+    this.world = world;
+    this.index = null;
+    this.group = new THREE.Group();
+    const nc = COLS.length, nv = nc * (ROWS + 1);
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'color']) {
+      g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+    }
+    const idx = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < nc - 1; c++) {
+        const a = r * nc + c, b = a + 1, d = a + nc, e = d + 1;
+        // 대각선 방향을 번갈아서 결이 한쪽으로 쏠리지 않게
+        if ((r + c) & 1) idx.push(a, b, d, b, e, d);
+        else idx.push(a, b, e, a, e, d);
+      }
+    }
+    g.setIndex(idx);
+    this.ground = new THREE.Mesh(g, world.snowMat);
+    this.ground.receiveShadow = true;
+    this.group.add(this.ground);
+    this.trees = {};
+    for (const k of KINDS) {
+      const m = new THREE.InstancedMesh(world.models[k].high, world.treeMat, CAPACITY[k]);
+      m.setColorAt(0, new THREE.Color(1, 1, 1));
+      m.castShadow = m.receiveShadow = true;
+      this.trees[k] = m;
+      this.group.add(m);
+    }
+  }
+
+  build(index) {
+    this.index = index;
+    this.buildGround();
+    this.plantTrees();
+  }
+
+  buildGround() {
+    const s0 = this.index * CHUNK, nc = COLS.length, dz = CHUNK / ROWS;
+    const { position, normal, color } = this.ground.geometry.attributes;
+    // 이웃 조각과 법선이 이어지도록 앞뒤로 한 줄씩 더 계산한다
+    const X = [], Y = [];
+    for (let r = -1; r <= ROWS + 1; r++) {
+      const s = s0 + r * dz, cx = centerX(s);
+      for (const u of COLS) { X.push(cx + u); Y.push(groundY(cx + u, s)); }
+    }
+    const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+    for (let r = 0; r <= ROWS; r++) {
+      const s = s0 + r * dz, w = halfWidth(s);
+      for (let c = 0; c < nc; c++) {
+        const i = r * nc + c, j = i + nc;
+        const l = c ? j - 1 : j, m = c < nc - 1 ? j + 1 : j;
+        position.setXYZ(i, X[j], Y[j], -r * dz);
+        e1.set(X[m] - X[l], Y[m] - Y[l], 0);
+        e2.set(X[j + nc] - X[j - nc], Y[j + nc] - Y[j - nc], -2 * dz);
+        e1.cross(e2).normalize();
+        normal.setXYZ(i, e1.x, e1.y, e1.z);
+        // 숲 쪽 눈은 아주 살짝 푸르게 해서 트랙이 눈에 들어오게
+        const f = THREE.MathUtils.smoothstep(Math.abs(COLS[c]) - w, -1, 5);
+        color.setXYZ(i, 1 - 0.10 * f, 1 - 0.09 * f, 1 - 0.01 * f);
+      }
+    }
+    position.needsUpdate = normal.needsUpdate = color.needsUpdate = true;
+    this.ground.geometry.computeBoundingSphere();
+  }
+
+  plantTrees() {
+    const s0 = this.index * CHUNK, R = rng(this.index + 1000);
+    for (const k of KINDS) this.trees[k].count = 0;
+
+    // 가장자리 숲: 트랙에서 멀어질수록 간격이 넓어진다
+    for (const side of [-1, 1]) {
+      for (let d = 2.6, gap = 4.1; d < 80; d += gap, gap *= 1.13) {
+        const n = Math.round(CHUNK / gap);
+        for (let i = 0; i < n; i++) {
+          const s = s0 + ((i + 0.5 + (R() - 0.5) * 0.8) / n) * CHUNK;
+          const dd = d + (R() - 0.3) * gap * 0.7;
+          const x = centerX(s) + side * (halfWidth(s) + dd);
+          const roll = R(), big = R();
+          if (noise2(x / 15, s / 15) < -0.55) continue; // 군데군데 빈터
+          const kind = d < 8 ? (roll < 0.42 ? 'small' : roll < 0.52 ? 'old' : 'tall')
+            : roll < 0.16 ? 'small' : roll < 0.19 ? 'old' : 'tall';
+          this.plant(kind, x, s, 0.78 + 0.5 * big, R);
+        }
+      }
+    }
+    // 트랙 안: 드문드문. 카메라 길에서는 떨어뜨린다
+    if (s0 < 40) return;
+    for (let i = 0; i < 2; i++) {
+      const s = s0 + (i + 0.15 + 0.7 * R()) * CHUNK / 2;
+      const x = centerX(s) + (R() * 2 - 1) * (halfWidth(s) - 2);
+      const roll = R();
+      if (R() < 0.3 || Math.abs(x - tourX(s)) < 5) continue;
+      this.plant(roll < 0.6 ? 'small' : roll < 0.85 ? 'tall' : 'old', x, s, 0.75 + 0.3 * R(), R);
+    }
+  }
+
+  plant(kind, x, s, size, R) {
+    const mesh = this.trees[kind], i = mesh.count;
+    if (i >= CAPACITY[kind]) return;
+    const { m, p, q, v, c, up } = this.world.tmp;
+    p.set(x, groundY(x, s) - 0.1, -(s - this.index * CHUNK));
+    q.setFromAxisAngle(up, R() * Math.PI * 2);
+    v.set(size, size * (0.92 + 0.2 * R()), size);
+    mesh.setMatrixAt(i, m.compose(p, q, v));
+    const t = 0.88 + 0.12 * R();
+    mesh.setColorAt(i, c.setRGB(t, t, t + (1 - t) * 0.4));
+    mesh.count = i + 1;
+  }
+
+  finish(lod) {
+    for (const k of KINDS) {
+      const m = this.trees[k];
+      m.geometry = this.world.models[k][lod ? 'low' : 'high'];
+      m.visible = m.count > 0;
+      if (!m.visible) continue;
+      m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    }
+    this.lod = lod;
+  }
+}
+
+export class World {
+  // models: { tall: {high, low}, small: ..., old: ... }
+  constructor(scene, models) {
+    this.scene = scene;
+    this.models = models;
+    this.snowMat = snowMaterial();
+    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.tmp = {
+      m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(),
+      v: new THREE.Vector3(), c: new THREE.Color(), up: new THREE.Vector3(0, 1, 0),
+    };
+    this.origin = 0; // 화면 좌표의 z=0, y=0에 해당하는 거리 s
+    this.originY = 0;
+    this.chunks = [];
+    for (let i = 0; i < AHEAD + BEHIND + 1; i++) {
+      const c = new Chunk(this);
+      this.chunks.push(c);
+      scene.add(c.group);
+    }
+  }
+
+  // 실제 위치(x, y, s) -> 화면 좌표. 아주 멀리 가도 숫자가 커지지 않아 떨림이 없다.
+  toScene(x, y, s, out) { return out.set(x, y - this.originY, -(s - this.origin)); }
+
+  update(s, budget = 1) {
+    const cur = Math.floor(s / CHUNK);
+    const first = cur - BEHIND, last = cur + AHEAD;
+    const have = new Set(this.chunks.map((c) => c.index));
+    const free = this.chunks.filter((c) => c.index === null || c.index < first || c.index > last);
+    for (let i = first; i <= last && budget > 0 && free.length; i++) {
+      if (have.has(i)) continue;
+      const c = free.pop();
+      c.build(i);
+      c.finish(i - cur >= LOD_AT);
+      budget--;
+    }
+    const o = Math.floor(s / 400) * 400;
+    if (o !== this.origin) { this.origin = o; this.originY = baseY(o); }
+    for (const c of this.chunks) {
+      if (c.index === null) continue;
+      c.group.position.set(0, -this.originY, -(c.index * CHUNK - this.origin));
+      const lod = c.index - cur >= LOD_AT;
+      if (lod !== c.lod) c.finish(lod);
+    }
+  }
+}

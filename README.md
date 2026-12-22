@@ -1,0 +1,57 @@
+# 해 질 녘 스키
+
+three.js와 블렌더로 만드는 브라우저 3D 스키 게임.
+
+![트랙](docs/track.png)
+
+## 실행
+
+```bash
+npm install
+npm run dev
+```
+
+- `npm run build`: 배포용 빌드 (`dist/`)
+- `npm run build:single`: 모델까지 담은 html 한 개 (`dist-single/index.html`)
+- 확인용 주소: `?s=900`은 900m 지점에서 시작, `&freeze`를 붙이면 멈춘 화면
+
+## 모델 다시 만들기
+
+모델은 전부 블렌더 파이썬 스크립트로 만든다. 파이썬 3.13에서:
+
+```bash
+pip install bpy==5.3.1
+python blender/trees.py
+python blender/preview_trees.py
+```
+
+| 파일 | 내용 | 높이 | 삼각형 |
+|---|---|---|---|
+| `assets/models/tree_tall.glb` | 크고 뾰족한 침엽수 | 8.2m | 1,397 |
+| `assets/models/tree_small.glb` | 작고 통통한 침엽수 | 2.6m | 899 |
+| `assets/models/tree_old.glb` | 기울어진 고목 | 5.5m | 1,055 |
+| `assets/models/lod/*.glb` | 멀리 보이는 나무용 저폴리 버전 | 같음 | 129~227 |
+
+![나무](docs/trees.png)
+
+## 코드 구조
+
+- `src/track.js`: 트랙 모양(굽이, 경사, 눈 언덕). 화면과 무관한 순수 함수
+- `src/world.js`: 끝없는 눈밭 조각과 나무 배치
+- `src/dusk.js`: 하늘, 빛 방향, 안개 색
+- `src/mountains.js`: 설산 3겹
+- `src/snowfall.js`: 내리는 눈
+- `src/models.js`: glb 불러오기
+- `src/main.js`: 화면 구성과 구경용 카메라
+
+## 진행 상황
+
+- [x] 1. 눈과 나무가 있는 트랙
+- [ ] 2. 캐릭터 모델링
+- [ ] 3. 뼈대와 동작
+- [ ] 4. 배경 소품
+- [ ] 5. 내려가기
+- [ ] 6. 장애물
+- [ ] 7. 눈사태
+- [ ] 8. 점프와 묘기
+- [ ] 9. 마무리
