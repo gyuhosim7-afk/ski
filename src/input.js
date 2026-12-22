@@ -3,7 +3,7 @@
 //   새로 누른 것: taps에 이름이 쌓인다 (left, right, up, jump ...). 물리 쪽에서 읽고 비운다
 const KEYS = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'tuck', KeyS: 'tuck', ArrowUp: 'up', KeyW: 'up',
-  Space: 'jump', KeyZ: 'drift', KeyX: 'drift', KeyK: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'back',
+  Space: 'jump', ShiftLeft: 'drift', ShiftRight: 'drift', KeyZ: 'boost', KeyX: 'boost', KeyK: 'boost', KeyC: 'back',
 };
 
 export function createInput() {
