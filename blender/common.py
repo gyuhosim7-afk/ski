@@ -174,7 +174,28 @@ def ball(name, center, radius, mat, segs=10, rings=6, frame=None):
     return mesh_object(name, [m @ v for v in verts], faces, mat)
 
 
+def weigh(obj, fn):
+    """꼭짓점마다 fn(번호, 위치) -> {뼈: 비중} 으로 여러 뼈를 섞어 따라가게 한다"""
+    for v in obj.data.vertices:
+        w = {k: x for k, x in fn(v.index, v.co).items() if x > 1e-4}
+        total = sum(w.values())
+        for k, x in w.items():
+            g = obj.vertex_groups.get(k) or obj.vertex_groups.new(name=k)
+            g.add([v.index], x / total, "REPLACE")
+    return obj
+
+
+def ramp(x, points):
+    """[(위치, 값), ...] 사이를 직선으로 잇는다"""
+    if x <= points[0][0]:
+        return points[0][1]
+    for (a, u), (b, v) in zip(points, points[1:]):
+        if x <= b:
+            return u + (v - u) * (x - a) / (b - a)
+    return points[-1][1]
+
+
 def tag(obj, group):
-    """이 부품이 어느 뼈를 따라갈지 적어 둔다 (3단계 뼈대에서 사용)"""
+    """이 부품이 어느 뼈를 따라갈지 적어 둔다"""
     obj.vertex_groups.new(name=group).add(range(len(obj.data.vertices)), 1.0, "REPLACE")
     return obj

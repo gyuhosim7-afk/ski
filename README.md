@@ -32,16 +32,26 @@ python blender/preview_character.py
 | `assets/models/tree_tall.glb` | 크고 뾰족한 침엽수 | 8.2m | 1,397 |
 | `assets/models/tree_small.glb` | 작고 통통한 침엽수 | 2.6m | 899 |
 | `assets/models/tree_old.glb` | 기울어진 고목 | 5.5m | 1,055 |
-| `assets/models/character.glb` | 주인공 (Body, Goggles, Ski_L/R, Pole_L/R) | 1.7m | 7,812 |
+| `assets/models/character.glb` | 주인공 (Body, Goggles, Ski_L/R, Pole_L/R) + 뼈 24개 + 동작 12개 | 1.7m | 7,812 |
 | `assets/models/lod/*.glb` | 멀리 보이는 나무용 저폴리 버전 | 같음 | 129~227 |
 
 ![나무](docs/trees.png)
 
 ![주인공](docs/character.png)
 
-![주인공 툰](docs/character_toon.png)
+캐릭터와 동작을 보려면 `npm run dev` 후 `/viewer.html`을 연다.
 
-캐릭터를 돌려 보려면 `npm run dev` 후 `/viewer.html`을 연다.
+### 동작
+
+`blender/actions.py`에 자세를 적으면 `blender/rig.py`가 팔다리(IK)와 목도리(바람 계산)를 풀어 액션으로 굽는다. 전부 제자리 동작이다.
+
+| 반복 | 한 번 | 이어지는 순서 |
+|---|---|---|
+| `idle` `ski` `tuck` `air` | `jump` `land` `trick_spin` `trick_flip` `crash` `getup` | `ski`→`jump`→`air`→`trick_*`→`air`→`land`→`ski`, `ski`→`crash`→`getup`→`ski` |
+
+`turn_left` `turn_right`는 0.4초 동안 기운 뒤 나머지 구간을 반복하며 버틴다 (`src/character.js`의 `hold`).
+
+![동작](docs/actions.png)
 
 ## 코드 구조
 
@@ -51,15 +61,15 @@ python blender/preview_character.py
 - `src/mountains.js`: 설산 3겹
 - `src/snowfall.js`: 내리는 눈
 - `src/models.js`: glb 불러오기
-- `src/toon.js`: 캐릭터용 툰 명암(3단)과 외곽선. 배경에는 영향 없음
-- `src/viewer.js`: 캐릭터 돌려 보기 화면
+- `src/character.js`: 주인공 불러오기와 동작 이어 재생하기
+- `src/viewer.js`: 캐릭터와 동작 보기 화면
 - `src/main.js`: 화면 구성과 구경용 카메라
 
 ## 진행 상황
 
 - [x] 1. 눈과 나무가 있는 트랙
 - [x] 2. 캐릭터 모델링
-- [ ] 3. 뼈대와 동작
+- [x] 3. 뼈대와 동작
 - [ ] 4. 배경 소품
 - [ ] 5. 내려가기
 - [ ] 6. 장애물

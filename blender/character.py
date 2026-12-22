@@ -2,6 +2,7 @@
 
 키 1.7m, 약 2.5등신. 앞이 -Y(내보내면 three.js의 +Z), 원점은 두 발 사이 바닥.
 오브젝트: Body / Goggles / Ski_L, Ski_R / Pole_L, Pole_R   (L은 캐릭터 기준 왼쪽 = +X)
+뼈대는 rig.py, 동작 12개는 actions.py
 
 실행:  python blender/character.py
 """
@@ -12,6 +13,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # bpy를 먼저 불러와야 mathutils를 쓸 수 있다
 from mathutils import Matrix, Vector
+import actions
+from rig import FPS, Rig
 
 V = Vector
 COLORS = {
@@ -178,10 +181,16 @@ TORSO = [  # (높이, 좌우 반지름, 앞뒤 반지름) 누빔 홈 3줄로 나
 ]
 
 
+def bend(_, co):
+    """재킷과 어깨끈: 아래는 골반, 위로 갈수록 허리와 가슴을 따라간다"""
+    hips, chest = c.ramp(co.z, [(0.49, 0.75), (0.62, 0.0)]), c.ramp(co.z, [(0.62, 0.0), (0.80, 1.0)])
+    return {"hips": hips, "chest": chest, "spine": 1 - hips - chest}
+
+
 def torso():
     segs = 16
     rings = [c.loop(rx, ry, z, segs, 2.25) for z, rx, ry in TORSO]
-    objs = [c.tag(c.lathe("jacket", rings, M("Jacket"), close_bottom=True), "chest")]
+    objs = [c.weigh(c.lathe("jacket", rings, M("Jacket"), close_bottom=True), bend)]
     # 지퍼
     front = [V((0, -ry, z)) for z, rx, ry in TORSO[1:]]
     left, right = [], []
@@ -191,7 +200,7 @@ def torso():
     n = len(front)
     verts = [*[p + V((0.024, 0.012, 0)) for p in front], *left, *right, *[p + V((-0.024, 0.012, 0)) for p in front]]
     faces = [(k * n + i, k * n + i + 1, (k + 1) * n + i + 1, (k + 1) * n + i) for k in range(3) for i in range(n - 1)]
-    objs.append(c.tag(c.mesh_object("zip", verts, faces, M("White")), "chest"))
+    objs.append(c.weigh(c.mesh_object("zip", verts, faces, M("White")), bend))
     objs.append(c.tag(c.ball("pull", V((0, -0.222, 0.905)), (0.015, 0.012, 0.024), M("Silver"), 6, 4), "chest"))
     # 골반
     rings = [c.loop(rx, ry, z, 14, 2.3) for z, rx, ry in
@@ -205,7 +214,13 @@ def leg(s):
     x = 0.135 * s
     pts = [V((x, 0.005, z)) for z in (0.195, 0.205, 0.245, 0.285, 0.300, 0.35, 0.42, 0.48)]
     rad = [0.075, 0.104, 0.117, 0.112, 0.106, 0.117, 0.118, 0.100]
-    objs = [c.tag(c.tube(f"leg{side}", pts, rad, 12, M("Pants")), f"leg_{side}")]
+    
+    def knee(_, co):
+        hips = c.ramp(co.z, [(0.40, 0.0), (0.48, 0.35)])
+        foot = c.ramp(co.z, [(0.195, 0.6), (0.25, 0.0)])
+        shin = c.ramp(co.z, [(0.27, 1.0), (0.37, 0.0)]) - foot
+        return {"hips": hips, f"foot_{side}": foot, f"shin_{side}": shin, f"thigh_{side}": 1 - hips - foot - shin}
+    objs = [c.weigh(c.tube(f"leg{side}", pts, rad, 12, M("Pants")), knee)]
     # 부츠: 앞코가 둥글고 발목이 굵은 스키 부츠
     rings = [c.loop(rx, ry, z, 12, 2.6, x, cy) for z, rx, ry, cy in
              ((0.052, 0.082, 0.158, -0.032), (0.095, 0.090, 0.160, -0.032), (0.135, 0.084, 0.128, -0.012),
@@ -238,11 +253,16 @@ def arm(s):
     line = [V((0.175 * s, 0.0, 0.895)), V((0.300 * s, 0.005, 0.830)), V((0.400 * s, -0.030, 0.715)), V((0.452 * s, -0.150, 0.632))]
     pts = c.curve_points(line, 13)
     rad = [0.066, 0.086, 0.094, 0.093, 0.079, 0.093, 0.097, 0.093, 0.078, 0.090, 0.092, 0.088, 0.077, 0.058]
-    objs = [c.tag(c.tube(f"arm{side}", pts, rad, 12, M("Jacket")), f"arm_{side}")]
+
+    def elbow(i, _):  # 고리 번호: 0 = 어깨, 8.7 = 팔꿈치, 13 = 손목
+        k = min(i // 12, 13)
+        chest, fore = c.ramp(k, [(0, 0.75), (2.5, 0.0)]), c.ramp(k, [(7, 0.0), (10.4, 1.0)])
+        return {"chest": chest, f"forearm_{side}": fore, f"upperarm_{side}": 1 - chest - fore}
+    objs = [c.weigh(c.tube(f"arm{side}", pts, rad, 12, M("Jacket")), elbow)]
     d = (pts[-1] - pts[-3]).normalized()
     h = hand_pos(s)
     objs.append(c.tag(c.tube(f"cuff{side}", [pts[-2] - d * 0.004, pts[-2] + d * 0.012, pts[-2] + d * 0.045, pts[-2] + d * 0.058],
-                             [0.066, 0.079, 0.080, 0.062], 12, M("Glove")), f"hand_{side}"))
+                             [0.066, 0.079, 0.080, 0.062], 12, M("Glove")), f"forearm_{side}"))
     # 주먹 + 폴을 감싼 손가락 마디 + 엄지
     fist = c.ball(f"fist{side}", h, (0.070, 0.078, 0.066), M("Glove"), 12, 7)
     objs.append(c.tag(fist, f"hand_{side}"))
@@ -272,7 +292,7 @@ def scarf():
             for j in range(side):
                 i2, j2 = (i + 1) % segs, (j + 1) % side
                 faces.append((i * side + j, i2 * side + j, i2 * side + j2, i * side + j2))
-        objs.append(c.tag(c.mesh_object(f"wrap{k}", verts, faces, M("Scarf")), "chest"))
+        objs.append(c.weigh(c.mesh_object(f"wrap{k}", verts, faces, M("Scarf")), lambda i, co, h=(0.35, 0.6)[k]: {"head": h, "chest": 1 - h}))
     # 뒤로 날리는 긴 자락. 뼈 3개(scarf_1~3)가 움직일 수 있게 촘촘히 나눈다
     n = 12
     pts = c.curve_points(SCARF_LINE, n)
@@ -343,14 +363,14 @@ def backpack():
         # 어깨끈: 배낭 위에서 어깨를 넘어 앞으로, 겨드랑이 아래로 되돌아온다
         pts = c.curve_points([(0.118 * s, 0.225, 0.900), (0.140 * s, 0.10, 0.975), (0.146 * s, -0.09, 0.950), (0.152 * s, -0.198, 0.850),
                               (0.176 * s, -0.196, 0.740), (0.232 * s, -0.110, 0.660), (0.250 * s, 0.060, 0.625), (0.165 * s, 0.225, 0.610)], 14)
-        objs.append(ribbon("strap", pts, 0.024, 0.013, M("PackDark"), V((0, 0.01, 0.80))))
+        objs.append(c.weigh(ribbon("strap", pts, 0.024, 0.013, M("PackDark"), V((0, 0.01, 0.80))), bend))
     # 아래에 매단 돌돌 만 담요
     roll = [V((x, 0.302, 0.522)) for x in (-0.205, -0.198, 0.198, 0.205)]
     objs.append(c.tube("roll", roll, [0.042, 0.056, 0.056, 0.042], 10, M("Roll")))
     objs.append(c.mesh_object("rollend", *disc(V((-0.206, 0.302, 0.522)), 0.042, 10), M("Roll")))
     for x in (-0.105, 0.105):
         objs.append(c.tube("rollstrap", [V((x + d, 0.302, 0.522)) for d in (-0.014, -0.013, 0.013, 0.014)], [0.050, 0.062, 0.062, 0.050], 10, M("PackDark"), cap=False))
-    return [c.tag(o, "chest") for o in objs]
+    return [o if o.vertex_groups else c.tag(o, "chest") for o in objs]
 
 
 def disc(ctr, r, n):
@@ -417,7 +437,7 @@ def ski(s):
     # 바인딩
     objs.append(box("toe", V((x, -0.205, 0.045)), (0.046, 0.030, 0.026), M("Sole")))
     objs.append(box("heel", V((x, 0.148, 0.055)), (0.042, 0.028, 0.036), M("Sole")))
-    return c.join_keep(objs, f"Ski_{side}")
+    return c.tag(c.join_keep(objs, f"Ski_{side}"), f"ski_{side}")
 
 
 def pole(s):
@@ -432,11 +452,11 @@ def pole(s):
             c.ball("knob", at(-0.012), (0.025, 0.025, 0.018), M("Glove"), 8, 4),
             c.tube("basket", [at(ln - 0.088), at(ln - 0.080), at(ln - 0.070), at(ln - 0.064)], [0.012, 0.050, 0.050, 0.012], 10, M("Glove"), cap=False),
             c.tube("band", [at(0.27), at(0.272), at(0.318), at(0.32)], [0.012, 0.0165, 0.0165, 0.012], 7, M("Ski"), cap=False)]
-    return c.join_keep(objs, f"Pole_{side}")
+    return c.tag(c.join_keep(objs, f"Pole_{side}"), f"pole_{side}")
 
 
 def build():
-    """전체를 만들어 오브젝트 목록으로 돌려준다"""
+    """전체를 만들어 (오브젝트 목록, 크기 맞춤 행렬)을 돌려준다"""
     parts = head() + beanie() + torso() + scarf() + backpack()
     for s in (1, -1):
         parts += leg(s) + arm(s)
@@ -445,14 +465,30 @@ def build():
     low = min(v.co.z for o in objs for v in o.data.vertices)
     high = max(v.co.z for o in objs for v in o.data.vertices)
     k = 1.7 / (high - low)
+    fit = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low))
     for o in objs:
-        o.data.transform(Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low)))
-    return objs
+        o.data.transform(fit)
+    return objs, fit
+
+
+def animate(rig):
+    """동작 12개를 계산해 액션으로 굽고, 확인용으로 프레임별 뼈 행렬을 돌려준다"""
+    done, scarf = {}, {}
+    for name, (poses, loop, wind, flutter, before, after) in actions.all_actions().items():
+        frames = [rig.solve(p) for p in poses]
+        start = scarf[before][-1] if before else None
+        nodes = rig.blow(frames, loop, wind, flutter, start=start, end=scarf[after][0] if after else None,
+                         hold=actions.HOLD if name.startswith("turn") else None)
+        for D, pts in zip(frames, nodes):
+            rig.add_scarf(D, pts)
+        done[name], scarf[name] = frames, nodes
+        rig.bake(name, frames)
+    return done
 
 
 if __name__ == "__main__":
     c.reset()
-    objs = build()
+    objs, fit = build()
     total = 0
     for o in objs:
         t = c.tri_count(o)
@@ -461,4 +497,9 @@ if __name__ == "__main__":
     zs = [v.co.z for o in objs for v in o.data.vertices]
     assert total <= 8000, total
     print(f"[char] 합계 {total} tris, 키 {max(zs) - min(zs):.3f}m, 바닥 z={min(zs):.4f}")
-    c.export_glb(objs, "character.glb")
+    c.bpy.context.scene.render.fps = FPS
+    rig = Rig(objs, fit, SCARF_LINE)
+    for name, frames in animate(rig).items():
+        print(f"[char] {name}: {(len(frames) - 1) / FPS:.2f}초")
+    c.export_glb([rig.obj, *objs], "character.glb", export_animations=True, export_animation_mode="NLA_TRACKS",
+                 export_force_sampling=True, export_optimize_animation_size=True, export_skins=True)
